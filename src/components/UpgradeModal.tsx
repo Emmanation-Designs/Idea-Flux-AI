@@ -84,6 +84,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
   const currentPlanId: PlanId = profile?.plan || 'free';
 
   // Format dynamic regional prices (NGN for Nigeria using Admin FX rate, USD internationally)
+  const miniRegional = getRegionalPlanPrice('mini', region, usdToNgnRate);
   const plusRegional = getRegionalPlanPrice('plus', region, usdToNgnRate);
   const proRegional = getRegionalPlanPrice('pro', region, usdToNgnRate);
   const currencySymbol = plusRegional.currency === 'USD' ? '$' : '₦';
@@ -121,7 +122,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
         headers,
         body: JSON.stringify({
           plan: planId,
-          interval: billingPeriod === 'monthly' ? 'month' : 'year',
+          interval: planId === 'mini' ? 'day' : (billingPeriod === 'monthly' ? 'month' : 'year'),
           userId: profile.id,
           region,
           provider
@@ -181,6 +182,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
   ];
 
   const isFreeCurrent = currentPlanId === 'free';
+  const isMiniCurrent = currentPlanId === 'mini';
   const isPlusCurrent = currentPlanId === 'plus';
   const isProCurrent = currentPlanId === 'pro';
 
@@ -230,8 +232,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
                 </div>
               </div>
 
-              {/* 3 Column Grid for Free, Plus, Pro */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-8 w-full max-w-6xl px-2 md:px-6">
+              {/* 4 Column Grid for Free, Mini (Test), Plus, Pro */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 w-full max-w-7xl px-2 md:px-6">
                 
                 {/* Free Plan Card */}
                 <div className="bg-[#121417] border border-[#1F2228] rounded-3xl p-6 md:p-8 flex flex-col justify-between min-h-[580px] shadow-lg relative overflow-hidden">
@@ -271,6 +273,61 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
                           </div>
                         );
                       })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Temporary Mini Plan Card (1-Day Test, No Extra Benefits) */}
+                <div className="bg-[#121417] border border-amber-500/30 rounded-3xl p-6 md:p-8 flex flex-col justify-between min-h-[580px] shadow-lg relative overflow-hidden">
+                  <div className="absolute top-6 right-6">
+                    <span className="px-2.5 py-1 bg-amber-500/15 text-amber-300 text-[10px] font-black uppercase tracking-widest rounded-md border border-amber-500/25">
+                      1-Day Test
+                    </span>
+                  </div>
+
+                  <div className="space-y-6">
+                    <div className="space-y-2">
+                      <h3 className="text-2xl font-extrabold text-white">Mini</h3>
+                      <p className="text-xs text-zinc-400">Switches account plan from Free to Mini for 1 day.</p>
+                    </div>
+
+                    <div className="py-2">
+                      <div className="flex items-baseline gap-0.5">
+                        <span className="text-amber-400 text-2xl font-bold self-start mt-1">
+                          {miniRegional.currency === 'NGN' ? '₦' : '$'}
+                        </span>
+                        <span className="text-4xl md:text-5xl font-black text-white tracking-tight">
+                          {miniRegional.currency === 'NGN' ? '100' : '0.10'}
+                        </span>
+                        <span className="text-xs font-semibold text-zinc-500 ml-1">/ 1 day</span>
+                      </div>
+                      <div className="text-[10px] text-zinc-500 uppercase tracking-wider mt-1.5 font-bold">
+                        Billed once for 1 day
+                        {region !== 'nigeria' && (
+                          <span className="ml-1.5 text-amber-400/80">
+                            (₦100 via WittyPay)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => !isMiniCurrent && handleSubscribe('mini')}
+                      disabled={isSubscribing !== null || isMiniCurrent}
+                      className={cn(
+                        "w-full py-3 px-6 rounded-full font-bold text-xs uppercase tracking-widest transition-all text-center shadow-md",
+                        isMiniCurrent
+                          ? "bg-zinc-900/60 border border-zinc-800 text-zinc-500 cursor-not-allowed"
+                          : "bg-amber-500 hover:bg-amber-400 text-zinc-950 cursor-pointer active:scale-95"
+                      )}
+                    >
+                      {isMiniCurrent ? "Your current plan" : (isSubscribing === 'mini' ? "Connecting..." : "Upgrade to Mini")}
+                    </button>
+
+                    <hr className="border-zinc-800/60" />
+
+                    <div className="text-xs text-zinc-500 font-medium leading-relaxed">
+                      None — temporary plan for checkout verification only. Keeps standard Free limits.
                     </div>
                   </div>
                 </div>
@@ -463,8 +520,9 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
                   <span className="text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Plan Summary</span>
                 </div>
                 <div className="text-zinc-800 dark:text-zinc-200 uppercase">
-                  {selectedPlanForUpgrade} Plan — {currencySymbol}
-                  {(selectedPlanForUpgrade === 'plus' ? plusPrice : proPrice).toLocaleString()}/{billingPeriod === 'monthly' ? 'month' : 'year'}
+                  {selectedPlanForUpgrade === 'mini'
+                    ? (region === 'nigeria' ? 'mini Plan — ₦100/1 day' : 'mini Plan — $0.10/1 day')
+                    : `${selectedPlanForUpgrade} Plan — ${currencySymbol}${(selectedPlanForUpgrade === 'plus' ? plusPrice : proPrice).toLocaleString()}/${billingPeriod === 'monthly' ? 'month' : 'year'}`}
                 </div>
               </div>
 
@@ -484,7 +542,9 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
                           PayPal
                           <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 bg-emerald-500/10 rounded">Popular</span>
                         </h4>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Available Worldwide</p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                          {selectedPlanForUpgrade === 'mini' ? 'Available Worldwide ($0.10 / 1 day)' : 'Available Worldwide'}
+                        </p>
                       </div>
                     </div>
                     <span className="text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
@@ -522,8 +582,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
                   </div>
                 </div>
 
-                {/* WittyPay Card (Nigeria Only) */}
-                {region === 'nigeria' && (
+                {/* WittyPay Card (Nigeria Only, or open for temporary Mini testing) */}
+                {(region === 'nigeria' || selectedPlanForUpgrade === 'mini') && (
                   <div 
                     onClick={() => executeCheckout(selectedPlanForUpgrade, 'wittypay')}
                     className="p-5 rounded-2xl border-2 border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 dark:hover:border-emerald-500 bg-zinc-50/50 dark:bg-zinc-950/40 hover:bg-emerald-500/5 cursor-pointer transition-all flex flex-col justify-between gap-4 group"
@@ -539,7 +599,9 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
                             <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 bg-emerald-500/10 rounded uppercase">Nigeria Only</span>
                           </h4>
                           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                            Pay in ₦ (Bank Transfer, PalmPay, USSD & Card)
+                            {selectedPlanForUpgrade === 'mini'
+                              ? 'Pay ₦100 / 1 day (Bank Transfer, PalmPay, USSD & Card)'
+                              : 'Pay in ₦ (Bank Transfer, PalmPay, USSD & Card)'}
                           </p>
                         </div>
                       </div>
@@ -555,7 +617,11 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose, rea
                       </div>
                       <div className="flex items-center gap-2">
                         <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                        <span>No dollar card required — billed in Naira (₦{usdToNgnRate.toLocaleString()}/$)</span>
+                        <span>
+                          {selectedPlanForUpgrade === 'mini'
+                            ? 'Billed in Naira (₦100 for 1 day)'
+                            : `No dollar card required — billed in Naira (₦${usdToNgnRate.toLocaleString()}/$)`}
+                        </span>
                       </div>
                     </div>
 

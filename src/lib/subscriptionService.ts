@@ -1,5 +1,5 @@
 export interface SubscriptionDetails {
-  current_plan: 'free' | 'plus' | 'pro';
+  current_plan: 'free' | 'mini' | 'plus' | 'pro';
   subscription_status: string;
   subscription_provider: 'paypal' | 'paystack' | 'wittypay' | 'apple' | 'google' | null;
   subscription_start: string;
@@ -40,7 +40,7 @@ export async function getSubscription(supabaseClient: any, userId: string): Prom
     }
 
     const rawPlan = String(data.current_plan || data.plan || 'free').toLowerCase();
-    const current_plan = (['free', 'plus', 'pro'].includes(rawPlan) ? rawPlan : 'free') as any;
+    const current_plan = (['free', 'mini', 'plus', 'pro'].includes(rawPlan) ? rawPlan : 'free') as any;
 
     return {
       current_plan,

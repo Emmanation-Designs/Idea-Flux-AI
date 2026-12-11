@@ -255,7 +255,7 @@ export const BillingCenter: React.FC<BillingCenterProps> = ({
         headers,
         body: JSON.stringify({
           plan: planId,
-          interval: billingPeriod,
+          interval: planId === 'mini' ? 'day' : billingPeriod,
           userId: profile.id,
           region,
           provider
@@ -785,6 +785,9 @@ export const BillingCenter: React.FC<BillingCenterProps> = ({
                 </div>
                 <div className="text-zinc-800 dark:text-zinc-200 uppercase">
                   {(() => {
+                    if (selectedPlanForUpgrade === 'mini') {
+                      return region === 'nigeria' ? 'mini Plan — ₦100/1 day' : 'mini Plan — $0.10/1 day';
+                    }
                     const regional = getRegionalPlanPrice(selectedPlanForUpgrade as PlanId, region, usdToNgnRate);
                     const amount = billingPeriod === 'month' ? regional.price : Math.round(regional.price * 12 * 0.9);
                     return `${selectedPlanForUpgrade} Plan — ${regional.currency === 'USD' ? '$' : '₦'}${amount.toLocaleString()}/${billingPeriod === 'month' ? 'month' : 'year'}`;
@@ -846,8 +849,8 @@ export const BillingCenter: React.FC<BillingCenterProps> = ({
                   </div>
                 </div>
 
-                {/* WittyPay Card (Nigeria Only) */}
-                {region === 'nigeria' && (
+                {/* WittyPay Card (Nigeria Only, or open for temporary Mini testing) */}
+                {(region === 'nigeria' || selectedPlanForUpgrade === 'mini') && (
                   <div 
                     onClick={() => executeCheckout(selectedPlanForUpgrade, 'wittypay')}
                     className="p-5 rounded-2xl border-2 border-zinc-200 dark:border-zinc-850 hover:border-[#19C37D] dark:hover:border-[#19C37D] bg-zinc-50/20 dark:bg-zinc-950 hover:bg-[#19C37D]/5 dark:hover:bg-[#19C37D]/5 cursor-pointer transition-all flex flex-col justify-between gap-4 group"
@@ -863,7 +866,9 @@ export const BillingCenter: React.FC<BillingCenterProps> = ({
                             <span className="text-[10px] font-bold text-[#19C37D] px-1.5 py-0.5 bg-[#19C37D]/10 rounded uppercase">Nigeria Only</span>
                           </h4>
                           <p className="text-xs text-zinc-400 mt-0.5">
-                            Pay in ₦ (Bank Transfer, PalmPay, USSD & Card)
+                            {selectedPlanForUpgrade === 'mini'
+                              ? 'Pay ₦100 / 1 day (Bank Transfer, PalmPay, USSD & Card)'
+                              : 'Pay in ₦ (Bank Transfer, PalmPay, USSD & Card)'}
                           </p>
                         </div>
                       </div>
@@ -879,7 +884,11 @@ export const BillingCenter: React.FC<BillingCenterProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                        <span>Billed in Naira at ₦{usdToNgnRate.toLocaleString()}/$</span>
+                        <span>
+                          {selectedPlanForUpgrade === 'mini'
+                            ? 'Billed in Naira (₦100 for 1 day)'
+                            : `Billed in Naira at ₦${usdToNgnRate.toLocaleString()}/$`}
+                        </span>
                       </div>
                     </div>
 

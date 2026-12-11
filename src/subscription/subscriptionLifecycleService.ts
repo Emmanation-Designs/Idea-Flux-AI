@@ -34,13 +34,13 @@ async function resetUsageCounters(supabaseClient: any, userId: string): Promise<
 export async function activateSubscription(
   supabaseClient: any,
   userId: string,
-  planId: 'plus' | 'pro',
+  planId: 'mini' | 'plus' | 'pro',
   provider: 'paypal' | 'paystack' | 'wittypay' | 'apple' | 'google',
   region: 'nigeria' | 'international',
-  interval: 'month' | 'year' = 'month'
+  interval: 'day' | 'month' | 'year' = 'month'
 ): Promise<void> {
   const now = new Date();
-  const days = interval === 'year' ? 366 : 31;
+  const days = interval === 'year' ? 366 : interval === 'day' ? 1 : 31;
   const expiresAt = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
 
   const planUpper = planId.toUpperCase();
@@ -95,11 +95,11 @@ Expiry: ${expiresAt.toISOString()}`.trim());
 export async function renewSubscription(
   supabaseClient: any,
   userId: string,
-  interval: 'month' | 'year' = 'month'
+  interval: 'day' | 'month' | 'year' = 'month'
 ): Promise<void> {
   const profile = await getSubscription(supabaseClient, userId);
   const now = new Date();
-  const days = interval === 'year' ? 366 : 31;
+  const days = interval === 'year' ? 366 : interval === 'day' ? 1 : 31;
   
   let baseDate = now;
   if (profile.subscription_end) {
@@ -248,10 +248,10 @@ Status: ${status}`.trim());
 export async function changePlan(
   supabaseClient: any,
   userId: string,
-  newPlanId: 'plus' | 'pro',
+  newPlanId: 'mini' | 'plus' | 'pro',
   provider: 'paypal' | 'paystack' | 'wittypay' | 'apple' | 'google',
   region: 'nigeria' | 'international',
-  interval: 'month' | 'year' = 'month'
+  interval: 'day' | 'month' | 'year' = 'month'
 ): Promise<void> {
   await activateSubscription(supabaseClient, userId, newPlanId, provider, region, interval);
 }

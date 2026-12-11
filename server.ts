@@ -1394,10 +1394,10 @@ async function activateIdempotentPayment(
   params: {
     reference?: string;
     userId: string;
-    planId: 'plus' | 'pro';
+    planId: 'mini' | 'plus' | 'pro';
     provider: 'paypal' | 'paystack' | 'wittypay' | 'apple' | 'google';
     region: 'nigeria' | 'international';
-    interval: 'month' | 'year';
+    interval: 'day' | 'month' | 'year';
     orderNo?: string;
     paidAmount?: number;
     payMethod?: string;
@@ -1492,7 +1492,7 @@ app.post("/api/payment/checkout", async (req, res) => {
 
     // Plan validation (STEP 7)
     const planId = plan.toLowerCase();
-    const validPlans = ['free', 'plus', 'pro'];
+    const validPlans = ['free', 'mini', 'plus', 'pro'];
     if (!validPlans.includes(planId)) {
       return res.status(400).json({ error: `Unknown plan: ${plan}` });
     }
@@ -1513,33 +1513,37 @@ app.post("/api/payment/checkout", async (req, res) => {
       return res.status(400).json({ error: `Unknown region: ${region}` });
     }
 
-    if (provider.toLowerCase() === 'wittypay' && userRegion !== 'nigeria') {
+    if (provider.toLowerCase() === 'wittypay' && userRegion !== 'nigeria' && planId !== 'mini') {
       return res.status(400).json({ error: 'WittyPay is only available for Nigerian users.' });
     }
 
+    const effectiveRegion =
+      provider.toLowerCase() === 'wittypay' && planId === 'mini' ? 'nigeria' : userRegion;
+    const effectiveInterval = planId === 'mini' ? 'day' : interval;
+
     // Payment configuration check for Paystack (STEP 5 & 7)
     if (provider.toLowerCase() === 'paystack') {
-      const paymentConfig = getPaymentConfiguration(planId as any, provider.toLowerCase() as any, userRegion as any) as any;
+      const paymentConfig = getPaymentConfiguration(planId as any, provider.toLowerCase() as any, effectiveRegion as any) as any;
       if (!paymentConfig || !paymentConfig.planCode) {
         const uppercasePlan = planId.toUpperCase();
-        const prettyRegion = userRegion === 'nigeria' ? 'Nigeria' : 'International';
+        const prettyRegion = effectiveRegion === 'nigeria' ? 'Nigeria' : 'International';
         return res.status(400).json({
           error: `Paystack Plan Code has not yet been configured for ${uppercasePlan} (${prettyRegion}).`
         });
       }
     }
 
-    // Instantiates either Stripe, PayPal, WittyPay, or mock/sandbox provider adapter dynamically
+    // Instantiates PayPal, WittyPay, or mock/sandbox provider adapter dynamically
     const adapter = getPaymentAdapter(provider);
-    const usdToNgnRate = userRegion === 'nigeria' ? await getUsdToNgnRate() : DEFAULT_USD_TO_NGN_RATE;
+    const usdToNgnRate = effectiveRegion === 'nigeria' ? await getUsdToNgnRate() : DEFAULT_USD_TO_NGN_RATE;
 
     console.log(`[Payment Checkout] Creating session using provider: ${provider} for user: ${userId}`);
     const result = await adapter.createCheckoutSession({
       plan,
-      interval,
+      interval: effectiveInterval,
       userId,
       origin,
-      region: userRegion,
+      region: effectiveRegion,
       user: { id: userId, email: authedEmail },
       usdToNgnRate
     });
@@ -3025,7 +3029,7 @@ export async function handleGenerate(req: express.Request, res: express.Response
 
     // --- Retrieve active subscription & route intelligently using Phase 3 Smart AI Router ---
     const subscription = await getSubscription(supabase, userId);
-    const userPlan = (subscription.current_plan || 'free') as 'free' | 'plus' | 'pro';
+    const userPlan = (subscription.current_plan || 'free') as 'free' | 'mini' | 'plus' | 'pro';
 
     const routeDecision = routeRequest(prompt || '', messages, userPlan, requestedModelId, autoMode !== false, prevModelId);
     let activeModelObj = getModel(routeDecision.selectedModelId) || getDefaultModel(userPlan);

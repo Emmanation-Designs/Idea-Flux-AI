@@ -3,7 +3,7 @@ export type QueuePriority = 'LOW' | 'HIGH' | 'HIGHEST';
 export interface QueueJob<T = any> {
   id: string;
   userId: string;
-  userPlan: 'free' | 'plus' | 'pro';
+  userPlan: 'free' | 'mini' | 'plus' | 'pro';
   priority: QueuePriority;
   modelId: string;
   createdAt: number; // timestamp
@@ -62,12 +62,13 @@ class IntelligentPriorityQueue {
   /**
    * Maps subscription plans to priority levels.
    */
-  public getPriorityForPlan(plan: 'free' | 'plus' | 'pro'): QueuePriority {
+  public getPriorityForPlan(plan: 'free' | 'mini' | 'plus' | 'pro'): QueuePriority {
     switch (plan) {
       case 'pro':
         return 'HIGHEST';
       case 'plus':
         return 'HIGH';
+      case 'mini':
       case 'free':
       default:
         return 'LOW';
@@ -78,7 +79,7 @@ class IntelligentPriorityQueue {
    * Burst Protection & Cooldown check.
    * Returns null if clean, or an error string if rejected.
    */
-  public checkRateLimits(userId: string, plan: 'free' | 'plus' | 'pro'): string | null {
+  public checkRateLimits(userId: string, plan: 'free' | 'mini' | 'plus' | 'pro'): string | null {
     const activeUserJobs = Array.from(this.jobs.values()).filter(
       (j) => j.userId === userId && (j.status === 'queued' || j.status === 'processing')
     );
@@ -104,7 +105,7 @@ class IntelligentPriorityQueue {
 
     // Cooldown Rules:
     // Free users: 3s cooldown between requests if under heavy load (global active/queued jobs > 5)
-    if (plan === 'free') {
+    if (plan === 'free' || plan === 'mini') {
       const now = Date.now();
       const lastTime = this.userLastRequestTime.get(userId) || 0;
       const currentLoad = Array.from(this.jobs.values()).filter(
@@ -125,7 +126,7 @@ class IntelligentPriorityQueue {
    */
   public async enqueue<T>(
     userId: string,
-    plan: 'free' | 'plus' | 'pro',
+    plan: 'free' | 'mini' | 'plus' | 'pro',
     modelId: string,
     executeFn: () => Promise<T>,
     abortController?: AbortController,

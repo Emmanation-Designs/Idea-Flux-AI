@@ -4,7 +4,7 @@ import { getModel, canUseModel } from '../ai/modelCatalog';
 
 interface ModelSelectorProps {
   selectedModelId: string;
-  userPlan: 'free' | 'plus' | 'pro';
+  userPlan: 'free' | 'mini' | 'plus' | 'pro';
   onSelectModel: (modelId: string) => void;
   onUpgradeClick?: () => void;
   variant?: 'default' | 'compact';
