@@ -269,17 +269,15 @@ export default function App() {
     let text = value;
     let detectedTag = activeTag;
     
-    if (text.startsWith('@Image ')) {
-      detectedTag = '@Image';
-      text = text.slice('@Image '.length);
-    } else if (text.startsWith('@Write ')) {
-      detectedTag = '@Write';
-      text = text.slice('@Write '.length);
-    } else if (text.startsWith('@WebSearch ')) {
-      detectedTag = '@WebSearch';
-      text = text.slice('@WebSearch '.length);
-    } else if (text === '@Image' || text === '@Write' || text === '@WebSearch') {
-      detectedTag = text;
+    const tagWithSep = text.match(/^@(image|write|websearch)([\s,:;-]+)/i);
+    const tagExact = text.match(/^@(image|write|websearch)$/i);
+    if (tagWithSep) {
+      const normalized = tagWithSep[1].toLowerCase();
+      detectedTag = normalized === 'image' ? '@Image' : normalized === 'write' ? '@Write' : '@WebSearch';
+      text = text.slice(tagWithSep[0].length);
+    } else if (tagExact) {
+      const normalized = tagExact[1].toLowerCase();
+      detectedTag = normalized === 'image' ? '@Image' : normalized === 'write' ? '@Write' : '@WebSearch';
       text = '';
     }
     
@@ -1689,15 +1687,11 @@ export default function App() {
     let promptTag: string | null = null;
     let cleanedContent = content;
 
-    if (content.startsWith('@Image')) {
-      promptTag = '@Image';
-      cleanedContent = content.slice('@Image'.length).trim();
-    } else if (content.startsWith('@Write')) {
-      promptTag = '@Write';
-      cleanedContent = content.slice('@Write'.length).trim();
-    } else if (content.startsWith('@WebSearch')) {
-      promptTag = '@WebSearch';
-      cleanedContent = content.slice('@WebSearch'.length).trim();
+    const sendTagMatch = content.match(/^@(image|write|websearch)\b[\s,:;-]*/i);
+    if (sendTagMatch) {
+      const normalized = sendTagMatch[1].toLowerCase();
+      promptTag = normalized === 'image' ? '@Image' : normalized === 'write' ? '@Write' : '@WebSearch';
+      cleanedContent = content.slice(sendTagMatch[0].length).trim();
     }
 
     const userMessage: Message = {

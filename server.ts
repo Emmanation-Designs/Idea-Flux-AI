@@ -1047,7 +1047,58 @@ async function executeTavilySearch(query: string) {
   }
 }
 
-// 5. Live Mode Real-time Web Search Endpoint (Tavily Function Calling)
+// OpenAI Built-in Web Search Fallback (used only when Tavily is unconfigured or fails)
+async function executeOpenAiSearchFallback(query: string) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    console.warn("[Search Engine Fallback] OPENAI_API_KEY missing; cannot run OpenAI search fallback.");
+    return null;
+  }
+
+  try {
+    console.log(`[Search Engine Fallback] Calling OpenAI gpt-4o-mini-search-preview for: "${query}"`);
+    const openai = new OpenAI({ apiKey });
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini-search-preview",
+      web_search_options: { search_context_size: "medium" },
+      messages: [
+        {
+          role: "system",
+          content: "Search the web and provide a concise, accurate, up-to-date factual summary with key figures, dates, and source links."
+        },
+        { role: "user", content: query }
+      ],
+      max_tokens: 1000
+    } as any);
+
+    const answer = completion.choices?.[0]?.message?.content?.trim() || "";
+    const annotations = ((completion.choices?.[0]?.message as any)?.annotations || [])
+      .filter((a: any) => a?.type === "url_citation" && a?.url_citation?.url);
+
+    const results = annotations.map((a: any) => ({
+      title: a.url_citation.title || "Source",
+      url: a.url_citation.url,
+      snippet: ""
+    }));
+
+    if (!answer) {
+      return null;
+    }
+
+    console.log(`[Search Engine Fallback] OpenAI search succeeded (${results.length} citations).`);
+    return {
+      success: true,
+      answer,
+      results,
+      raw: `SOURCE_DATA:\n${JSON.stringify(results)}\nSUMMARY: ${answer}`
+    };
+  } catch (err: any) {
+    console.error("[Search Engine Fallback] OpenAI search preview error:", err?.message || err);
+    return null;
+  }
+}
+
+// 5. Live Mode Real-time Web Search Endpoint (Tavily primary, OpenAI search fallback)
 app.post("/api/realtime/search", async (req, res) => {
   try {
     const user = await authenticateUser(req);
@@ -1058,14 +1109,20 @@ app.post("/api/realtime/search", async (req, res) => {
     }
 
     console.log(`[Live Realtime Search] User:${user.id} query="${query.trim()}"`);
-    const searchData = await executeTavilySearch(query.trim());
+    let searchData = await executeTavilySearch(query.trim());
+    if (!searchData.success) {
+      const openAiFallback = await executeOpenAiSearchFallback(query.trim());
+      if (openAiFallback) {
+        searchData = openAiFallback;
+      }
+    }
 
     return res.json({
-      success: true,
+      success: searchData.success,
       query: query.trim(),
       answer: searchData.answer,
       results: searchData.results,
-      formatted: `LIVE_SEARCH_DATA for query "${query.trim()}":\nSummary: ${searchData.answer}\nDetails:\n${searchData.results.map((r, i) => `[${i+1}] ${r.title}: ${r.snippet}`).join('\n')}`
+      formatted: `LIVE_SEARCH_DATA for query "${query.trim()}":\nSummary: ${searchData.answer}\nDetails:\n${searchData.results.map((r: any, i: number) => `[${i+1}] ${r.title}: ${r.snippet || r.url}`).join('\n')}`
     });
   } catch (error: any) {
     console.error("[Realtime Search API Error]:", error);
@@ -2896,34 +2953,31 @@ export async function handleGenerate(req: express.Request, res: express.Response
   let { type, prompt, messages = [], ready_to_copy = false, personality = "creative", model = "gpt-5-nano", autoMode = true, prevModelId, webSearch = false } = req.body;
 
   let activeTagBackend: string | null = null;
+  const parseLeadingTag = (text: string): { tag: string | null; stripped: string } => {
+    const match = text.match(/^@(image|write|websearch)\b[\s,:;-]*/i);
+    if (!match) return { tag: null, stripped: text };
+    const normalized = match[1].toLowerCase();
+    const tag = normalized === 'image' ? '@Image' : normalized === 'write' ? '@Write' : '@WebSearch';
+    return { tag, stripped: text.slice(match[0].length).trim() };
+  };
+
   if (prompt && typeof prompt === 'string') {
-    if (prompt.startsWith('@Image')) {
-      activeTagBackend = '@Image';
-      prompt = prompt.slice('@Image'.length).trim();
-    } else if (prompt.startsWith('@Write')) {
-      activeTagBackend = '@Write';
-      prompt = prompt.slice('@Write'.length).trim();
-    } else if (prompt.startsWith('@WebSearch')) {
-      activeTagBackend = '@WebSearch';
-      prompt = prompt.slice('@WebSearch'.length).trim();
+    const parsedPrompt = parseLeadingTag(prompt);
+    if (parsedPrompt.tag) {
+      activeTagBackend = parsedPrompt.tag;
+      prompt = parsedPrompt.stripped;
     }
   }
 
   messages = messages.map((m: any, idx: number) => {
     if (m && m.content && typeof m.content === 'string') {
-      let mContent = m.content;
       const isLastMessage = idx === messages.length - 1;
-      if (mContent.startsWith('@Image')) {
-        if (isLastMessage) activeTagBackend = activeTagBackend || '@Image';
-        mContent = mContent.slice('@Image'.length).trim();
-      } else if (mContent.startsWith('@Write')) {
-        if (isLastMessage) activeTagBackend = activeTagBackend || '@Write';
-        mContent = mContent.slice('@Write'.length).trim();
-      } else if (mContent.startsWith('@WebSearch')) {
-        if (isLastMessage) activeTagBackend = activeTagBackend || '@WebSearch';
-        mContent = mContent.slice('@WebSearch'.length).trim();
+      const parsedMsg = parseLeadingTag(m.content);
+      if (parsedMsg.tag) {
+        if (isLastMessage) activeTagBackend = activeTagBackend || parsedMsg.tag;
+        return { ...m, content: parsedMsg.stripped };
       }
-      return { ...m, content: mContent };
+      return m;
     }
     return m;
   });
@@ -2936,9 +2990,14 @@ export async function handleGenerate(req: express.Request, res: express.Response
       "happening", "event", "bitcoin", "forecast", "market", "president", 
       "how much is", "price of", "time in", "update on", "current time", "inflation",
       "election", "winner of", "standings in", "scheduled for", "rate in", "worth in",
-      "who won", "yesterday", "tonight", "who is currently", "latest on"
+      "who won", "yesterday", "tonight", "who is currently", "latest on",
+      "search about", "search for", "search online", "web search", "websearch",
+      "look up", "lookup", "find online", "check online", "browse online", "google "
     ];
     const lower = text.toLowerCase();
+
+    // Explicit command to search online or look up an entity
+    const explicitSearchVerb = /\b(search|google|lookup|browse)\b/i.test(lower);
     
     // Force search for financial symbols or currency pairs
     const financialForce = /\b(usd|ngn|eur|gbp|btc|eth|sol)\b/i.test(lower) && 
@@ -2946,7 +3005,7 @@ export async function handleGenerate(req: express.Request, res: express.Response
 
     const dateForce = lower.includes("2024") || lower.includes("2025") || lower.includes("2026") || lower.includes("today") || lower.includes("current");
 
-    return financialForce || dateForce || searchKeywords.some(k => lower.includes(k)) || 
+    return explicitSearchVerb || financialForce || dateForce || searchKeywords.some(k => lower.includes(k)) || 
            (lower.includes("?") && (lower.includes("who") || lower.includes("how much") || lower.includes("is there") || lower.includes("what happened")));
   };
 
@@ -3590,22 +3649,73 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
       });
     }
 
-    // --- Grounding Logic (runs for ALL plans/models when web search is requested or triggered) ---
+    // --- Grounding Logic (Tavily primary for ALL plans/models; OpenAI web search fallback if Tavily fails) ---
+    let useOpenAiSearchFallback = false;
+    let searchFallbackNotice: string | null = null;
     if (searchRequired) {
-      const queryToSearch = lastMessageContent;
-      console.log(`[Generate] Action: Running live web search grounding for: ${queryToSearch.substring(0, 80)}...`);
+      let queryToSearch = lastMessageContent;
+
+      // Resolve follow-up / meta-instruction search queries using recent chat context
+      // (e.g., "@websearch, search online instead of guessing" -> "Emmanation Designs")
+      if (messages.length > 1) {
+        try {
+          const recentHistory = messages
+            .slice(-6)
+            .map((m: any) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${typeof m.content === 'string' ? m.content.slice(0, 300) : ''}`)
+            .join('\n');
+          const rewriteRes = await openai.chat.completions.create({
+            model: "gpt-4o-mini",
+            temperature: 0,
+            max_tokens: 60,
+            messages: [
+              {
+                role: "system",
+                content: "Convert the user's latest message into a concise, exact web search query using the conversation history if the latest message refers back to an earlier person, brand, or topic. Preserve exact spelling of proper names (wrap exact names/brands in double quotes when helpful). Output ONLY the raw search query string with no explanation or commentary."
+              },
+              {
+                role: "user",
+                content: `Conversation:\n${recentHistory}\n\nLatest user message: ${lastMessageContent}`
+              }
+            ]
+          });
+          const rewritten = rewriteRes.choices?.[0]?.message?.content?.trim();
+          if (rewritten && rewritten.length >= 2 && rewritten.length <= 200) {
+            console.log(`[Search Engine] Rewrote follow-up query "${lastMessageContent.slice(0, 50)}" -> "${rewritten}"`);
+            queryToSearch = rewritten;
+          }
+        } catch (rewriteErr: any) {
+          console.warn("[Search Engine] Query rewrite skipped:", rewriteErr?.message || rewriteErr);
+        }
+      }
+
+      console.log(`[Generate] Action: Running live web search grounding for: ${queryToSearch.substring(0, 100)}...`);
       const searchResult = await executeTavilySearch(queryToSearch);
       const todayIso = new Date().toISOString().split('T')[0];
 
-      const groundingContent = searchResult.success
-        ? `[VERIFIED REAL-TIME WEB SEARCH RESULTS — Retrieved ${todayIso}]\n${searchResult.raw}\n\nINSTRUCTION: You DO have live web search access, and the results above were just retrieved from the web for this exact question. NEVER say you cannot browse the internet, lack real-time access, or have an October 2023 knowledge cutoff. Answer the user's question directly and thoroughly using the retrieved results above, and include inline clickable Markdown source links like [Source Title](URL).`
-        : `[WEB SEARCH STATUS — ${todayIso}]\n${searchResult.answer}\n${searchResult.raw}\n\nINSTRUCTION: Live web search was attempted for this query, but could not retrieve live results right now. Do NOT claim you lack web browsing capability or mention an October 2023 knowledge cutoff. Briefly tell the user that the live web search lookup failed right now and offer the best general context you can.`;
+      if (searchResult.success) {
+        const groundingContent = `[VERIFIED REAL-TIME WEB SEARCH RESULTS — Retrieved ${todayIso} for query: ${queryToSearch}]\n${searchResult.raw}\n\nSTRICT INSTRUCTIONS:\n1. You DO have live web search access, and the results above were just retrieved from the web. NEVER say you cannot browse the internet, lack real-time access, or have an October 2023 knowledge cutoff.\n2. Answer strictly from the retrieved results above and include inline clickable Markdown source links like [Source Title](URL).\n3. EXACT NAME CHECK: Verify that the results actually match the EXACT spelling of the person, brand, or entity requested. Do NOT mix up similarly spelled names (e.g., do not return info about a different person or studio just because the name looks close).\n4. ANTI-HALLUCINATION: If the retrieved results do not contain verified facts about the exact requested entity, clearly state that live web search did not find reliable matching sources for that exact name — NEVER fabricate generic descriptions or pretend guesses are facts.`;
 
-      // Insert grounding data right after the system prompt for maximum attention
-      openAiMessages.splice(1, 0, {
-        role: "system",
-        content: groundingContent
-      });
+        // Insert grounding data right after the system prompt for maximum attention
+        openAiMessages.splice(1, 0, {
+          role: "system",
+          content: groundingContent
+        });
+      } else {
+        searchFallbackNotice = `[WEB SEARCH STATUS — ${todayIso}]\n${searchResult.answer}\n${searchResult.raw}\n\nINSTRUCTION: Live web search was attempted for "${queryToSearch}", but could not retrieve live results right now. Do NOT claim you lack web browsing capability or mention an October 2023 knowledge cutoff. Do NOT invent or guess facts about the entity. Briefly tell the user that the live web search lookup failed right now.`;
+
+        if (!fileHasImage) {
+          useOpenAiSearchFallback = true;
+          openAiMessages.splice(1, 0, {
+            role: "system",
+            content: `[LIVE WEB SEARCH ACTIVE — Today is ${todayIso} | Target query: ${queryToSearch}]\nSTRICT INSTRUCTIONS:\n1. Use your built-in live web search to look up "${queryToSearch}" directly and answer with verified facts and inline clickable Markdown source links like [Source Title](URL).\n2. NEVER say you cannot browse the internet or mention an October 2023 knowledge cutoff.\n3. Verify exact spelling of names/brands. If no reliable sources match the exact entity, clearly say so instead of fabricating generic descriptions.`
+          });
+        } else {
+          openAiMessages.splice(1, 0, {
+            role: "system",
+            content: searchFallbackNotice
+          });
+        }
+      }
     }
 
     const abortController = new AbortController();
@@ -3624,14 +3734,40 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
       async () => {
         console.log(`[Generate] Final Grounded Stream starting... Model: ${currentBranding}`);
         let stream: any;
-        console.log(`[OpenAI Generator] Calling chat.completions.create with model: ${realModel}`);
-        stream = await openai.chat.completions.create({
-          model: realModel, 
-          messages: openAiMessages,
-          stream: true,
-          temperature: 0.7,
-          max_tokens: 4000,
-        }, { signal: abortController.signal });
+        if (useOpenAiSearchFallback) {
+          const searchFallbackModel = isUltra ? 'gpt-4o-search-preview' : 'gpt-4o-mini-search-preview';
+          try {
+            console.log(`[OpenAI Generator] Tavily unavailable; falling back to built-in web search model: ${searchFallbackModel}`);
+            stream = await openai.chat.completions.create({
+              model: searchFallbackModel,
+              web_search_options: { search_context_size: 'medium' },
+              messages: openAiMessages,
+              stream: true,
+              max_tokens: 4000,
+            } as any, { signal: abortController.signal });
+          } catch (searchErr: any) {
+            console.warn(`[OpenAI Generator] Search fallback model ${searchFallbackModel} failed (${searchErr?.message || searchErr}); reverting to ${realModel}.`);
+            if (searchFallbackNotice) {
+              openAiMessages[1] = { role: "system", content: searchFallbackNotice };
+            }
+            stream = await openai.chat.completions.create({
+              model: realModel,
+              messages: openAiMessages,
+              stream: true,
+              temperature: 0.7,
+              max_tokens: 4000,
+            }, { signal: abortController.signal });
+          }
+        } else {
+          console.log(`[OpenAI Generator] Calling chat.completions.create with model: ${realModel}`);
+          stream = await openai.chat.completions.create({
+            model: realModel,
+            messages: openAiMessages,
+            stream: true,
+            temperature: 0.7,
+            max_tokens: 4000,
+          }, { signal: abortController.signal });
+        }
 
         res.setHeader("Content-Type", "text/plain; charset=utf-8");
         res.setHeader("Transfer-Encoding", "chunked");
