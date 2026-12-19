@@ -1,4 +1,4 @@
-export type PlanId = 'free' | 'mini' | 'plus' | 'pro';
+export type PlanId = 'free' | 'plus' | 'pro';
 export type Region = 'nigeria' | 'international';
 export type PaymentProviderType = 'paypal' | 'paystack' | 'wittypay' | 'apple' | 'google';
 export const DEFAULT_USD_TO_NGN_RATE = 1400;
@@ -134,58 +134,6 @@ export const SUBSCRIPTION_CATALOG: Record<PlanId, PlanCatalogEntry> = {
       headline: 'Get started for free',
       buttonText: 'Current Plan',
       badge: 'Free',
-    },
-  },
-  mini: {
-    identity: {
-      id: 'mini',
-      displayName: 'Mini',
-      description: 'Temporary 1-day test plan. Switches plan to Mini with no extra perks.',
-      badge: '1-Day Test',
-      status: 'active',
-    },
-    pricing: {
-      nigeria: { currency: 'USD', price: 0.1 },
-      international: { currency: 'USD', price: 0.1 },
-    },
-    limits: {
-      chat: 25,
-      tts: 10000,
-      tts_max_chars: 2000,
-      image_generation: 5,
-      image_edit: 3,
-      image_analysis: 10,
-      ocr: 5,
-      document_ai: 5,
-      pdf: 3,
-      ads: 'enabled',
-    },
-    features: {
-      voice_mode: true,
-      image_generation: true,
-      image_edit: true,
-      image_analysis: true,
-      ocr: true,
-      document_ai: true,
-      pdf: true,
-      premium_models: false,
-      priority_queue: false,
-      ads: true,
-    },
-    payment: {
-      paypal: {
-        nigeria: { productId: '', planId: '' },
-        international: { productId: '', planId: '' },
-      },
-      paystack: {
-        nigeria: { planCode: '' },
-        international: { planCode: '' },
-      },
-    },
-    marketing: {
-      headline: 'Temporary 1-day test plan',
-      buttonText: 'Upgrade to Mini',
-      badge: '1-Day Test',
     },
   },
   plus: {
@@ -330,20 +278,6 @@ export function getRegionalPlanPrice(
   region: Region,
   usdToNgnRate: number = DEFAULT_USD_TO_NGN_RATE
 ): { currency: 'USD' | 'NGN'; price: number; usdEquivalent: number } {
-  if (planId === 'mini') {
-    if (region === 'nigeria') {
-      return {
-        currency: 'NGN',
-        price: 100,
-        usdEquivalent: 0.1,
-      };
-    }
-    return {
-      currency: 'USD',
-      price: 0.1,
-      usdEquivalent: 0.1,
-    };
-  }
   const base = getPlanPrice(planId, region);
   if (region === 'nigeria') {
     return {

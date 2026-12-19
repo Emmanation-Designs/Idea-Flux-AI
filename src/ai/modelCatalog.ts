@@ -1,5 +1,5 @@
 export type AIProvider = 'openai';
-export type AIModelTier = 'free' | 'mini' | 'plus' | 'pro';
+export type AIModelTier = 'free' | 'plus' | 'pro';
 export type AIModelSpeed = 'fast' | 'normal' | 'slow';
 
 export interface AIModel {
@@ -26,7 +26,6 @@ export interface AIModel {
 
 export const PLAN_LEVELS: Record<AIModelTier, number> = {
   free: 1,
-  mini: 1,
   plus: 2,
   pro: 3,
 };

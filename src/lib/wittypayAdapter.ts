@@ -18,8 +18,8 @@ export interface WittyPayVerifyResult {
   currency: string;
   payMethod?: string;
   userId: string;
-  plan: 'mini' | 'plus' | 'pro';
-  interval: 'day' | 'month' | 'year';
+  plan: 'plus' | 'pro';
+  interval: 'month' | 'year';
   region: Region;
 }
 
@@ -87,13 +87,10 @@ function verifyOrderMetadataSig(
 
 export class WittyPayGatewayAdapter {
   calculateNgnAmount(
-    planId: 'mini' | 'plus' | 'pro',
-    interval: 'day' | 'month' | 'year',
+    planId: 'plus' | 'pro',
+    interval: 'month' | 'year',
     usdToNgnRate: number = DEFAULT_USD_TO_NGN_RATE
   ): number {
-    if (planId === 'mini') {
-      return 100;
-    }
     const regional = getRegionalPlanPrice(planId, 'nigeria', usdToNgnRate);
     const monthlyNgn = regional.price;
     const finalNgn =
@@ -103,32 +100,29 @@ export class WittyPayGatewayAdapter {
 
   async createCheckoutSession(params: {
     plan: string;
-    interval: 'day' | 'month' | 'year';
+    interval: 'month' | 'year';
     userId: string;
     origin: string;
     region?: string;
     user?: any;
     usdToNgnRate?: number;
   }): Promise<{ url: string; reference: string }> {
-    const planId = params.plan.toLowerCase() as 'mini' | 'plus' | 'pro';
-    if (planId !== 'mini' && planId !== 'plus' && planId !== 'pro') {
-      throw new Error(`Unsupported WittyPay plan: ${params.plan}`);
-    }
-
     const region = (params.region || 'international').toLowerCase();
-    if (region !== 'nigeria' && planId !== 'mini') {
+    if (region !== 'nigeria') {
       throw new Error('WittyPay is only available for Nigerian users.');
     }
 
-    const effectiveInterval: 'day' | 'month' | 'year' =
-      planId === 'mini' ? 'day' : params.interval;
+    const planId = params.plan.toLowerCase() as 'plus' | 'pro';
+    if (planId !== 'plus' && planId !== 'pro') {
+      throw new Error(`Unsupported WittyPay plan: ${params.plan}`);
+    }
 
     const secretKey = getWittyPaySecretKey();
     const rate =
       params.usdToNgnRate && params.usdToNgnRate > 0
         ? params.usdToNgnRate
         : DEFAULT_USD_TO_NGN_RATE;
-    const amountNgn = this.calculateNgnAmount(planId, effectiveInterval, rate);
+    const amountNgn = this.calculateNgnAmount(planId, params.interval, rate);
 
     const reference = `TRVX-${params.userId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase()}-${Date.now()}-${crypto
       .randomBytes(3)
@@ -165,14 +159,14 @@ export class WittyPayGatewayAdapter {
       reference,
       userId: params.userId,
       plan: planId,
-      interval: effectiveInterval,
+      interval: params.interval,
       amount: amountNgn,
     });
 
     const metadata = {
       userId: params.userId,
       plan: planId,
-      interval: effectiveInterval,
+      interval: params.interval,
       region: 'nigeria',
       expectedAmountNgn: amountNgn,
       usdToNgnRate: rate,
@@ -186,7 +180,7 @@ export class WittyPayGatewayAdapter {
           user_id: params.userId,
           provider: 'wittypay',
           plan: planId,
-          interval: effectiveInterval,
+          interval: params.interval,
           region: 'nigeria',
           expected_amount: amountNgn,
           currency: 'NGN',
@@ -203,15 +197,12 @@ export class WittyPayGatewayAdapter {
     const callbackUrl = `${originClean}/settings/billing?provider=wittypay&ref=${encodeURIComponent(reference)}`;
     const notifyUrl = `${originClean}/api/payment/webhook?provider=wittypay`;
 
-    const intervalLabel =
-      effectiveInterval === 'year' ? 'Yearly' : effectiveInterval === 'day' ? '1-Day' : 'Monthly';
-
     const bodyPayload: Record<string, any> = {
       amount: amountNgn,
       reference,
       callback_url: callbackUrl,
       notify_url: notifyUrl,
-      title: `Trelvix AI ${planId.toUpperCase()} (${intervalLabel})`,
+      title: `Trelvix AI ${planId.toUpperCase()} (${params.interval === 'year' ? 'Yearly' : 'Monthly'})`,
       description: `Trelvix AI ${planId.toUpperCase()} Nigerian NGN subscription`,
       metadata,
     };
@@ -220,7 +211,7 @@ export class WittyPayGatewayAdapter {
     if (customerEmail) bodyPayload.customer_email = customerEmail;
 
     console.log(
-      `[WittyPay] Initializing checkout: ref=${reference}, plan=${planId}, interval=${effectiveInterval}, amount=NGN ${amountNgn} (rate=${rate})`
+      `[WittyPay] Initializing checkout: ref=${reference}, plan=${planId}, interval=${params.interval}, amount=NGN ${amountNgn} (rate=${rate})`
     );
 
     const response = await fetch(`${WITTYPAY_BASE_URL}/payments`, {
@@ -306,10 +297,8 @@ export class WittyPayGatewayAdapter {
     const userId = String(storedTx?.user_id || meta.userId || '').trim();
     const planRaw = String(storedTx?.plan || meta.plan || '').toLowerCase();
     const intervalRaw = String(storedTx?.interval || meta.interval || 'month').toLowerCase();
-    const plan: 'mini' | 'plus' | 'pro' =
-      planRaw === 'mini' ? 'mini' : planRaw === 'pro' ? 'pro' : 'plus';
-    const interval: 'day' | 'month' | 'year' =
-      intervalRaw === 'day' ? 'day' : intervalRaw === 'year' ? 'year' : 'month';
+    const plan: 'plus' | 'pro' = planRaw === 'pro' ? 'pro' : 'plus';
+    const interval: 'month' | 'year' = intervalRaw === 'year' ? 'year' : 'month';
 
     if (!userId) {
       throw new Error(`Cannot determine userId for WittyPay transaction ${reference}.`);
@@ -365,7 +354,7 @@ export class WittyPayGatewayAdapter {
   ): Promise<{
     userId: string;
     plan?: string;
-    interval?: 'day' | 'month' | 'year';
+    interval?: 'month' | 'year';
     provider: 'wittypay';
     region: Region;
     eventType: string;

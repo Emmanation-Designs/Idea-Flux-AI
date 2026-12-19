@@ -26,7 +26,7 @@ interface WelcomeScreenProps {
   sendMessage: (value?: string) => void;
   selectedModelId: string;
   onSelectModel: (modelId: string) => void;
-  userPlan: 'free' | 'mini' | 'plus' | 'pro';
+  userPlan: 'free' | 'plus' | 'pro';
   onUpgradeClick: () => void;
   onUploadClick: () => void;
   selectedAttachment: any;

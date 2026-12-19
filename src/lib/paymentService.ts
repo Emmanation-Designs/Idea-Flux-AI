@@ -6,7 +6,7 @@ export type PaymentProvider = 'paypal' | 'paystack' | 'wittypay' | 'apple' | 'go
 
 export interface CheckoutSessionParams {
   plan: string;
-  interval: 'day' | 'month' | 'year';
+  interval: 'month' | 'year';
   userId: string;
   origin: string;
   region?: string;
@@ -21,7 +21,7 @@ export interface CheckoutSessionResult {
 export interface WebhookVerificationResult {
   userId: string;
   plan?: string;
-  interval?: 'day' | 'month' | 'year';
+  interval?: 'month' | 'year';
   provider: PaymentProvider;
   region?: Region;
   eventType: string;

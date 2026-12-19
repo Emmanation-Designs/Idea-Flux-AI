@@ -119,8 +119,7 @@ export class PayPalPaymentAdapter {
   }
 
   private async createProduct(token: string, planId: PlanId): Promise<string> {
-    const planLabel = planId === 'mini' ? 'Mini' : planId === 'plus' ? 'Plus' : 'Pro';
-    const productName = `Trelvix AI ${planLabel}`;
+    const productName = `Trelvix AI ${planId === 'plus' ? 'Plus' : 'Pro'}`;
     const baseUrl = this.getBaseUrl();
     
     console.log(`[PayPal] Creating Product: ${productName}`);
@@ -134,9 +133,7 @@ export class PayPalPaymentAdapter {
       },
       body: JSON.stringify({
         name: productName,
-        description: planId === 'mini'
-          ? 'Temporary 1-day test plan for Trelvix AI.'
-          : `Premium tier offering advanced access to Trelvix AI ${planLabel}.`,
+        description: `Premium tier offering advanced access to Trelvix AI ${planId === 'plus' ? 'Plus' : 'Pro'}.`,
         type: 'SERVICE',
         category: 'SOFTWARE'
       })
@@ -158,14 +155,12 @@ export class PayPalPaymentAdapter {
 
   private async createPlan(token: string, productId: string, planId: PlanId, region: Region): Promise<string> {
     const regionNamePretty = region === 'nigeria' ? 'Nigeria' : 'International';
-    const planLabel = planId === 'mini' ? 'Mini' : planId === 'plus' ? 'Plus' : 'Pro';
-    const planNamePretty = `${regionNamePretty} ${planLabel}`;
+    const planNamePretty = `${regionNamePretty} ${planId === 'plus' ? 'Plus' : 'Pro'}`;
     const baseUrl = this.getBaseUrl();
     
-    const price = planId === 'mini' ? 0.10 : (getPlanPrice(planId, region).price || 10.00);
-    const intervalUnit = planId === 'mini' ? 'DAY' : 'MONTH';
+    const price = getPlanPrice(planId, region).price || 10.00;
     
-    console.log(`[PayPal] Creating Plan: ${planNamePretty} ($${price.toFixed(2)} / ${intervalUnit})`);
+    console.log(`[PayPal] Creating Plan: ${planNamePretty} ($${price.toFixed(2)} / MONTH)`);
     
     const response = await fetch(`${baseUrl}/v1/billing/plans`, {
       method: 'POST',
@@ -177,12 +172,12 @@ export class PayPalPaymentAdapter {
       body: JSON.stringify({
         product_id: productId,
         name: planNamePretty,
-        description: `${planNamePretty} ${planId === 'mini' ? '1-Day' : 'Monthly'} Subscription`,
+        description: `${planNamePretty} Monthly Subscription`,
         status: 'ACTIVE',
         billing_cycles: [
           {
             frequency: {
-              interval_unit: intervalUnit,
+              interval_unit: 'MONTH',
               interval_count: 1
             },
             tenure_type: 'REGULAR',

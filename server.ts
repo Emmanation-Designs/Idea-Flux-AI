@@ -1394,10 +1394,10 @@ async function activateIdempotentPayment(
   params: {
     reference?: string;
     userId: string;
-    planId: 'mini' | 'plus' | 'pro';
+    planId: 'plus' | 'pro';
     provider: 'paypal' | 'paystack' | 'wittypay' | 'apple' | 'google';
     region: 'nigeria' | 'international';
-    interval: 'day' | 'month' | 'year';
+    interval: 'month' | 'year';
     orderNo?: string;
     paidAmount?: number;
     payMethod?: string;
@@ -1492,7 +1492,7 @@ app.post("/api/payment/checkout", async (req, res) => {
 
     // Plan validation (STEP 7)
     const planId = plan.toLowerCase();
-    const validPlans = ['free', 'mini', 'plus', 'pro'];
+    const validPlans = ['free', 'plus', 'pro'];
     if (!validPlans.includes(planId)) {
       return res.status(400).json({ error: `Unknown plan: ${plan}` });
     }
@@ -1513,20 +1513,16 @@ app.post("/api/payment/checkout", async (req, res) => {
       return res.status(400).json({ error: `Unknown region: ${region}` });
     }
 
-    if (provider.toLowerCase() === 'wittypay' && userRegion !== 'nigeria' && planId !== 'mini') {
+    if (provider.toLowerCase() === 'wittypay' && userRegion !== 'nigeria') {
       return res.status(400).json({ error: 'WittyPay is only available for Nigerian users.' });
     }
 
-    const effectiveRegion =
-      provider.toLowerCase() === 'wittypay' && planId === 'mini' ? 'nigeria' : userRegion;
-    const effectiveInterval = planId === 'mini' ? 'day' : interval;
-
     // Payment configuration check for Paystack (STEP 5 & 7)
     if (provider.toLowerCase() === 'paystack') {
-      const paymentConfig = getPaymentConfiguration(planId as any, provider.toLowerCase() as any, effectiveRegion as any) as any;
+      const paymentConfig = getPaymentConfiguration(planId as any, provider.toLowerCase() as any, userRegion as any) as any;
       if (!paymentConfig || !paymentConfig.planCode) {
         const uppercasePlan = planId.toUpperCase();
-        const prettyRegion = effectiveRegion === 'nigeria' ? 'Nigeria' : 'International';
+        const prettyRegion = userRegion === 'nigeria' ? 'Nigeria' : 'International';
         return res.status(400).json({
           error: `Paystack Plan Code has not yet been configured for ${uppercasePlan} (${prettyRegion}).`
         });
@@ -1535,15 +1531,15 @@ app.post("/api/payment/checkout", async (req, res) => {
 
     // Instantiates PayPal, WittyPay, or mock/sandbox provider adapter dynamically
     const adapter = getPaymentAdapter(provider);
-    const usdToNgnRate = effectiveRegion === 'nigeria' ? await getUsdToNgnRate() : DEFAULT_USD_TO_NGN_RATE;
+    const usdToNgnRate = userRegion === 'nigeria' ? await getUsdToNgnRate() : DEFAULT_USD_TO_NGN_RATE;
 
     console.log(`[Payment Checkout] Creating session using provider: ${provider} for user: ${userId}`);
     const result = await adapter.createCheckoutSession({
       plan,
-      interval: effectiveInterval,
+      interval,
       userId,
       origin,
-      region: effectiveRegion,
+      region: userRegion,
       user: { id: userId, email: authedEmail },
       usdToNgnRate
     });
@@ -2913,17 +2909,18 @@ export async function handleGenerate(req: express.Request, res: express.Response
     }
   }
 
-  messages = messages.map((m: any) => {
+  messages = messages.map((m: any, idx: number) => {
     if (m && m.content && typeof m.content === 'string') {
       let mContent = m.content;
+      const isLastMessage = idx === messages.length - 1;
       if (mContent.startsWith('@Image')) {
-        activeTagBackend = activeTagBackend || '@Image';
+        if (isLastMessage) activeTagBackend = activeTagBackend || '@Image';
         mContent = mContent.slice('@Image'.length).trim();
       } else if (mContent.startsWith('@Write')) {
-        activeTagBackend = activeTagBackend || '@Write';
+        if (isLastMessage) activeTagBackend = activeTagBackend || '@Write';
         mContent = mContent.slice('@Write'.length).trim();
       } else if (mContent.startsWith('@WebSearch')) {
-        activeTagBackend = activeTagBackend || '@WebSearch';
+        if (isLastMessage) activeTagBackend = activeTagBackend || '@WebSearch';
         mContent = mContent.slice('@WebSearch'.length).trim();
       }
       return { ...m, content: mContent };
@@ -3029,7 +3026,7 @@ export async function handleGenerate(req: express.Request, res: express.Response
 
     // --- Retrieve active subscription & route intelligently using Phase 3 Smart AI Router ---
     const subscription = await getSubscription(supabase, userId);
-    const userPlan = (subscription.current_plan || 'free') as 'free' | 'mini' | 'plus' | 'pro';
+    const userPlan = (subscription.current_plan || 'free') as 'free' | 'plus' | 'pro';
 
     const routeDecision = routeRequest(prompt || '', messages, userPlan, requestedModelId, autoMode !== false, prevModelId);
     let activeModelObj = getModel(routeDecision.selectedModelId) || getDefaultModel(userPlan);
@@ -3593,22 +3590,22 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
       });
     }
 
-    // --- Grounding Logic ---
-    if (isUltra && (searchRequired || requestedModelId === "extendedThinking")) {
+    // --- Grounding Logic (runs for ALL plans/models when web search is requested or triggered) ---
+    if (searchRequired) {
       const queryToSearch = lastMessageContent;
-      console.log(`[Generate] Action: Scaling to Ultra Grounding for: ${queryToSearch.substring(0, 50)}...`);
-      const searchData = await searchWeb(queryToSearch);
-      
-      const isFallback = searchData.includes("SEARCH_SYSTEM_STATUS") || searchData.includes("SEARCH_SYSTEM_OFFLINE");
-      
-      // Inject Grounding Data as a High-Priority Instruction
-      const groundingBlock = {
-        role: "system",
-        content: `[VERIFIED REAL-TIME CONTEXT]\n${searchData}\n\nINSTRUCTION: Synthesize this data into the ultimate response. Use citations for all metrics, facts, or dates. If the data indicates a fallback, provide the most plausible answer while noting the live data stream is currently being refreshed.`
-      } as const;
+      console.log(`[Generate] Action: Running live web search grounding for: ${queryToSearch.substring(0, 80)}...`);
+      const searchResult = await executeTavilySearch(queryToSearch);
+      const todayIso = new Date().toISOString().split('T')[0];
+
+      const groundingContent = searchResult.success
+        ? `[VERIFIED REAL-TIME WEB SEARCH RESULTS — Retrieved ${todayIso}]\n${searchResult.raw}\n\nINSTRUCTION: You DO have live web search access, and the results above were just retrieved from the web for this exact question. NEVER say you cannot browse the internet, lack real-time access, or have an October 2023 knowledge cutoff. Answer the user's question directly and thoroughly using the retrieved results above, and include inline clickable Markdown source links like [Source Title](URL).`
+        : `[WEB SEARCH STATUS — ${todayIso}]\n${searchResult.answer}\n${searchResult.raw}\n\nINSTRUCTION: Live web search was attempted for this query, but could not retrieve live results right now. Do NOT claim you lack web browsing capability or mention an October 2023 knowledge cutoff. Briefly tell the user that the live web search lookup failed right now and offer the best general context you can.`;
 
       // Insert grounding data right after the system prompt for maximum attention
-      openAiMessages.splice(1, 0, groundingBlock);
+      openAiMessages.splice(1, 0, {
+        role: "system",
+        content: groundingContent
+      });
     }
 
     const abortController = new AbortController();

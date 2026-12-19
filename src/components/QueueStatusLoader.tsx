@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 
 interface QueueStatusLoaderProps {
-  userPlan: 'free' | 'mini' | 'plus' | 'pro';
+  userPlan: 'free' | 'plus' | 'pro';
 }
 
 export const QueueStatusLoader: React.FC<QueueStatusLoaderProps> = ({ userPlan }) => {

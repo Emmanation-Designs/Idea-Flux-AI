@@ -190,7 +190,7 @@ export function detectIntent(prompt: string, messages: any[] = []): { taskType: 
 export function routeRequest(
   prompt: string,
   messages: any[] = [],
-  userPlan: 'free' | 'mini' | 'plus' | 'pro' = 'free',
+  userPlan: 'free' | 'plus' | 'pro' = 'free',
   selectedModelId?: string,
   autoMode: boolean = true,
   prevModelId?: string
@@ -285,7 +285,7 @@ export function routeRequest(
     fallbackUsed = true;
     
     // Fallback cascade logic
-    if (userPlan === 'free' || userPlan === 'mini') {
+    if (userPlan === 'free') {
       finalModelId = 'thinking';
       reason = `Downgraded to Thinking for Free subscriber tier.`;
     } else if (userPlan === 'plus') {

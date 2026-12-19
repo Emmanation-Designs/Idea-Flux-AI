@@ -108,8 +108,8 @@ export interface Profile {
   email?: string; // Optional if not in live schema update list
   name?: string | null;
   avatar_url?: string | null;
-  plan: 'free' | 'mini' | 'pro' | 'plus';
-  current_plan?: 'free' | 'mini' | 'pro' | 'plus';
+  plan: 'free' | 'pro' | 'plus';
+  current_plan?: 'free' | 'pro' | 'plus';
   personality?: PersonalityType;
   messages_used_today: number;
   analysis_used_today: number;
