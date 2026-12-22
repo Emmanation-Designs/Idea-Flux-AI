@@ -101,13 +101,13 @@ export const OrganizationProvider: React.FC<{
       setMembers(mList);
       setInvitations(iList);
 
-      // Determine user's role in active org
+      // Determine user's role in active org (always treat org owner_id as owner)
       if (userId) {
         const userMem = mList.find(m => m.user_id === userId);
-        if (userMem) {
-          setCurrentRole(userMem.role);
-        } else if (currentWorkspace.organization.owner_id === userId) {
+        if (currentWorkspace.organization.owner_id === userId) {
           setCurrentRole('owner');
+        } else if (userMem) {
+          setCurrentRole(userMem.role);
         } else {
           setCurrentRole('member');
         }

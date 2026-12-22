@@ -210,11 +210,11 @@ app.post("/api/organizations/invitations", async (req, res) => {
 
     const supabase = getSupabaseAdminClient();
 
-    // 1. Ensure organization exists in Supabase DB so FK constraint never fails
+    // 1. Ensure organization exists and verify caller is Owner or Admin
     try {
       const { data: existingOrg } = await supabase
         .from("organizations")
-        .select("id")
+        .select("id, owner_id")
         .eq("id", organization_id)
         .maybeSingle();
 
@@ -227,6 +227,17 @@ app.post("/api/organizations/invitations", async (req, res) => {
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString()
         }, { onConflict: "id" });
+      } else if (existingOrg.owner_id !== user.id) {
+        const { data: memberRow } = await supabase
+          .from("organization_members")
+          .select("role")
+          .eq("organization_id", organization_id)
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        if (!memberRow || !["owner", "admin"].includes(String(memberRow.role || "").toLowerCase())) {
+          return res.status(403).json({ error: "Only organization owners and admins can invite members." });
+        }
       }
     } catch (orgErr) {
       console.warn("[Create Org Invite] Notice checking/upserting org:", orgErr);
