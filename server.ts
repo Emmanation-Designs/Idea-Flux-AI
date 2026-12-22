@@ -3758,6 +3758,22 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
     let searchFallbackNotice: string | null = null;
     let groundingMsgIndex: number | null = null;
     let trailingGroundingIndex: number | null = null;
+    const retrievedSources: { title: string; url: string; snippet?: string }[] = [];
+    const seenSourceUrls = new Set<string>();
+    const addRetrievedSource = (src: { title?: string; url?: string; snippet?: string }) => {
+      if (!src?.url || typeof src.url !== 'string') return;
+      const trimmedUrl = src.url.trim();
+      if (!/^https?:\/\//i.test(trimmedUrl)) return;
+      const normKey = trimmedUrl.replace(/\/+$/, '').toLowerCase();
+      if (seenSourceUrls.has(normKey) || retrievedSources.length >= 10) return;
+      seenSourceUrls.add(normKey);
+      const rawSnippet = typeof src.snippet === 'string' ? src.snippet.replace(/\s+/g, ' ').trim() : '';
+      retrievedSources.push({
+        title: (src.title || '').trim() || trimmedUrl,
+        url: trimmedUrl,
+        ...(rawSnippet ? { snippet: rawSnippet.slice(0, 180) } : {})
+      });
+    };
 
     if (searchRequired) {
       let queryToSearch = lastMessageContent;
@@ -3816,6 +3832,9 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
       const todayIso = new Date().toISOString().split('T')[0];
 
       if (searchResult.success) {
+        if (Array.isArray(searchResult.results)) {
+          searchResult.results.forEach((r: any) => addRetrievedSource(r));
+        }
         const groundingContent = `[VERIFIED REAL-TIME WEB SEARCH RESULTS — Retrieved ${todayIso} for query: ${queryToSearch}]\n${searchResult.raw}\n\nSTRICT INSTRUCTIONS:\n1. You DO have live web search access, and the results above were just retrieved from the web. NEVER say you cannot browse the internet, cannot access the browser/websites/stores (e.g. Jumia/Amazon), lack real-time access, or have an October 2023 knowledge cutoff.\n2. Ignore any previous assistant message in this conversation that claimed you cannot browse or search online.\n3. Answer strictly from the retrieved results above and include inline clickable Markdown source links like [Source Title](URL).\n4. EXACT NAME CHECK: Verify that the results actually match the EXACT spelling of the person, brand, product, or entity requested. Do NOT mix up similarly spelled names (e.g., do not return info about a different person or studio just because the name looks close).\n5. ANTI-HALLUCINATION: If the retrieved results do not contain verified facts/listings about the exact requested entity or product, clearly state that live web search did not find reliable matching sources — NEVER fabricate generic descriptions, fake prices, or fake links.`;
 
         // Insert grounding data right after system prompt AND reinforce at the very end so multi-turn history cannot override it
@@ -3920,7 +3939,18 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
           if (abortController.signal.aborted) {
             throw new Error("Aborted by client");
           }
-          let content = chunk.choices?.[0]?.delta?.content || "";
+          const delta: any = chunk.choices?.[0]?.delta;
+          const content = delta?.content || "";
+          if (Array.isArray(delta?.annotations)) {
+            delta.annotations.forEach((ann: any) => {
+              if (ann?.type === 'url_citation' && ann?.url_citation?.url) {
+                addRetrievedSource({
+                  title: ann.url_citation.title || ann.url_citation.url,
+                  url: ann.url_citation.url
+                });
+              }
+            });
+          }
           
           if (content) {
             accumulatedText += content;
@@ -3930,7 +3960,12 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
           }
         }
         
-        console.log(`[Generate] Grounded stream completed successfully`);
+        console.log(`[Generate] Grounded stream completed successfully (Sources: ${retrievedSources.length})`);
+
+        // Emit verified sources in a hidden trailing delimiter (stripped before display on client)
+        if (retrievedSources.length > 0 && !res.writableEnded) {
+          res.write(`\n\n<!--TRELVIX_SOURCES:${JSON.stringify(retrievedSources)}-->`);
+        }
 
         // Capacity was already reserved upfront; record legacy usage counters without double-counting
         capacityCommitted = true;
@@ -3944,12 +3979,13 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
         res.end();
 
         if (req.body.conversationId) {
-          const assistantMessage = {
+          const assistantMessage: any = {
             id: crypto.randomUUID(),
             role: 'assistant',
             content: accumulatedText,
             model: activeModelObj.id,
-            created_at: new Date().toISOString()
+            created_at: new Date().toISOString(),
+            ...(retrievedSources.length > 0 ? { sources: retrievedSources } : {})
           };
           appendReplyToConversation(
             req.body.conversationId,

@@ -71,8 +71,9 @@ import { applyWatermark } from './utils/watermark';
 import { downloadFile, openExternalLink } from './utils/nativeCompat';
 import { playLiveOpenSound } from './utils/liveAudioSounds';
 
-import type { Message, ConversationType, Profile, Project } from './types';
+import type { Message, ConversationType, Profile, Project, SourceCitation } from './types';
 import { projectService } from './lib/projectService';
+import { SourceCitations } from './components/SourceCitations';
 
 const safeUUID = (): string => {
   if (typeof window !== 'undefined' && window.crypto && window.crypto.randomUUID) {
@@ -1939,20 +1940,50 @@ export default function App() {
         throw new Error('Streaming response not available');
       }
 
+      const SOURCE_MARKER_START = '<!--TRELVIX_SOURCES:';
+      const stripSourceMarkerForDisplay = (raw: string): string => {
+        const idx = raw.indexOf(SOURCE_MARKER_START);
+        if (idx !== -1) {
+          return raw.slice(0, idx).trimEnd();
+        }
+        // Hide incomplete marker prefix while streaming (e.g. "<!--TRELVIX_")
+        const partialIdx = raw.lastIndexOf('<!--');
+        if (partialIdx !== -1 && SOURCE_MARKER_START.startsWith(raw.slice(partialIdx))) {
+          return raw.slice(0, partialIdx).trimEnd();
+        }
+        return raw;
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const chunk = decoder.decode(value);
+        const chunk = decoder.decode(value, { stream: true });
         fullContent += chunk;
-        setStreamingMessage(prev => prev + chunk);
+        setStreamingMessage(stripSourceMarkerForDisplay(fullContent));
+      }
+
+      let cleanContent = fullContent;
+      let parsedSources: SourceCitation[] | undefined;
+      const markerMatch = fullContent.match(/\s*<!--TRELVIX_SOURCES:([\s\S]*?)-->\s*$/);
+      if (markerMatch) {
+        cleanContent = fullContent.slice(0, markerMatch.index).trimEnd();
+        try {
+          const parsed = JSON.parse(markerMatch[1]);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            parsedSources = parsed;
+          }
+        } catch (parseErr) {
+          console.warn('[Chat] Failed to parse trailing source citations:', parseErr);
+        }
       }
 
       const assistantMessage: Message = {
         id: safeUUID(),
         role: 'assistant',
-        content: fullContent,
+        content: cleanContent,
         model: activeModel,
-        created_at: new Date().toISOString()
+        created_at: new Date().toISOString(),
+        ...(parsedSources ? { sources: parsedSources } : {})
       };
 
       const finalMessages = [...updatedMessages, assistantMessage];
@@ -3223,6 +3254,10 @@ export default function App() {
                             </div>
                           )}
                         </div>
+
+                        {m.role === 'assistant' && (
+                          <SourceCitations sources={m.sources} markdown={m.content} />
+                        )}
 
                         <div className="mt-2.5 flex items-center justify-between w-full">
                           <div className="text-[10px] opacity-40 flex items-center gap-2">

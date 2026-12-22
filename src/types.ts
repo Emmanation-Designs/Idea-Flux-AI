@@ -1,6 +1,12 @@
 export type ConversationType = 'idea' | 'script' | 'hashtag' | 'image' | 'general' | 'tts';
 export type PersonalityType = 'professional' | 'creative' | 'witty' | 'concise' | 'empathetic' | 'academic';
 
+export interface SourceCitation {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
@@ -12,6 +18,7 @@ export interface Message {
   model?: string;
   attachment_name?: string;
   attachment_type?: 'image' | 'video' | 'document' | 'other';
+  sources?: SourceCitation[];
 }
 
 export interface Conversation {
