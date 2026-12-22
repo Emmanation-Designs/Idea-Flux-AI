@@ -17,7 +17,15 @@ export const ContextForm = ({
   onSubmit: (data: any) => void;
   onCancel: () => void;
 }) => {
-  const [formData, setFormData] = useState<any>({});
+  const getInitialFormData = (appType: ConversationType) => {
+    if (appType === 'idea') return { platform: 'TikTok', tone: 'Funny' };
+    if (appType === 'script') return { platform: 'TikTok/Shorts', length: 'Short (30s)' };
+    if (appType === 'hashtag') return { platform: 'Instagram', count: 15 };
+    if (appType === 'image') return { style: 'Realistic' };
+    return {};
+  };
+
+  const [formData, setFormData] = useState<any>(() => getInitialFormData(type));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

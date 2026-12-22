@@ -1505,20 +1505,37 @@ export default function App() {
     let title = "";
 
     if (type === 'idea') {
-      prompt = `Generate 5 viral content ideas for ${data.topic} on ${data.platform} with a ${data.tone} tone.`;
+      const platform = data.platform || 'TikTok';
+      const tone = data.tone || 'Funny';
+      prompt = `Generate 5 viral content ideas for ${data.topic} on ${platform} with a ${tone} tone.`;
       title = `${data.topic} Ideas`;
     } else if (type === 'script') {
-      prompt = `Write a ${data.length} script for ${data.platform} about ${data.topic}.`;
+      const platform = data.platform || 'TikTok/Shorts';
+      const length = data.length || 'Short (30s)';
+      prompt = `Write a ${length} script for ${platform} about ${data.topic}.`;
       title = `${data.topic} Script`;
     } else if (type === 'hashtag') {
-      prompt = `Generate ${data.count || 15} trending hashtags for ${data.topic} on ${data.platform}.`;
+      const platform = data.platform || 'Instagram';
+      const count = data.count || 15;
+      prompt = `Generate ${count} trending hashtags for ${data.topic} on ${platform}.`;
       title = `${data.topic} Hashtags`;
     } else if (type === 'image') {
-      prompt = `Generate a ${data.style} image of: ${data.prompt}`;
+      const style = data.style || 'Realistic';
+      prompt = `Generate a ${style} image of: ${data.prompt}`;
       title = `${data.prompt.slice(0, 20)}... Image`;
     }
 
-    await startConversation(type, title, prompt, data);
+    // Switch straight into the chat view so the user sees the loading state and generated response
+    setActiveView('chat');
+    setMessages([]);
+    setStreamingMessage('');
+    setHasError(false);
+    setLastFailedRequest(null);
+
+    const newConv = await startConversation(type, title, prompt, data);
+    if (newConv && prompt.trim()) {
+      await sendMessage(prompt, newConv, []);
+    }
   };
 
   const conversationLockRef = useRef<Promise<any> | null>(null);
@@ -1663,7 +1680,7 @@ export default function App() {
     }
   };
 
-  const sendMessage = async (content: string, convOverride?: any) => {
+  const sendMessage = async (content: string, convOverride?: any, baseMessagesOverride?: Message[]) => {
     if (capacityInfo?.limitReached) {
       toast.error("You've reached today's AI usage limit.", {
         description: "Your usage resets in " + formatTimeRemaining(timeRemaining),
@@ -1755,7 +1772,8 @@ export default function App() {
     }
 
     // INSTANT FEEDBACK AND CLEAR INPUTS IMMEDIATELY
-    const updatedMessages = [...messages, userMessage];
+    const baseMessages = baseMessagesOverride ?? messages;
+    const updatedMessages = [...baseMessages, userMessage];
     setMessages(updatedMessages);
     const lastInput = cleanedContent;
     setInput('');
