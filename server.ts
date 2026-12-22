@@ -3086,6 +3086,39 @@ export async function handleGenerate(req: express.Request, res: express.Response
     // Explicitly detect if the user wants to compile a document, CV, layout, text sheet or report
     const isDocRequest = docExclusionFilter.test(lastMessageContent);
 
+    const parseRequestedPages = (text: string): number | null => {
+      const wordToNum: Record<string, number> = {
+        one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+        eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+        seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20
+      };
+      // Match ranges like "3 to 5 pages" or "3-5 pages" (take upper bound)
+      const rangeMatch = text.match(/\b(\d{1,2})\s*(?:to|-|–)\s*(\d{1,2})\s*-?\s*(?:pages?|pgs?)\b/i);
+      if (rangeMatch) {
+        const val = parseInt(rangeMatch[2], 10);
+        if (val >= 1 && val <= 20) return val;
+      }
+      // Match digit counts like "5 page", "5-page", "5 pages", "5pg"
+      const digitMatch = text.match(/\b(\d{1,2})\s*-?\s*(?:pages?|pgs?)\b/i);
+      if (digitMatch) {
+        const val = parseInt(digitMatch[1], 10);
+        if (val >= 1 && val <= 20) return val;
+      }
+      // Match word counts like "five page", "ten-page pdf"
+      const wordMatch = text.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s*-?\s*(?:pages?|pgs?)\b/i);
+      if (wordMatch) {
+        return wordToNum[wordMatch[1].toLowerCase()] || null;
+      }
+      return null;
+    };
+
+    const requestedPages = isDocRequest ? parseRequestedPages(lastMessageContent) : null;
+    const responseMaxTokens = isDocRequest
+      ? (requestedPages && requestedPages >= 2
+          ? Math.min(16000, Math.max(4000, requestedPages * 1800))
+          : 6000)
+      : 4000;
+
     // --- Centralized Authentication & Limit Verification Protocol ---
     let authenticatedUser: any = null;
     try {
@@ -3621,10 +3654,12 @@ To make it look like an edit or variation of the input image:
            "title": "Main Title of the Document / Sheet",
            "subtitle": "Optional Brief Subtitle",
            "author": "Trelvix AI",
+           "targetPages": 5,
            "sections": [
              {
                "heading": "Section Heading Title",
                "type": "text" | "bullet" | "table",
+               "pageBreakBefore": false,
                "paragraphs": ["Detailed text paragraph..."],
                "bullets": ["Bullet point list item..."],
                "headers": ["Column 1", "Column 2", "Column 3"],
@@ -3647,7 +3682,15 @@ To make it look like an edit or variation of the input image:
            }
          }
          
-         Instruction: Only include the "spreadsheet" key when compiling an xlsx file or sheet tables. For PDF and DOCX, use the standard sections formatting. Always provide both the human-readable markdown response and this structured JSON-data block so the user gets both an on-screen preview and a functional, professional physical file download!`;
+         PAGE COUNT & DENSITY RULES (CRITICAL FOR PDF & WORD):
+         - Only include the "spreadsheet" key when compiling an xlsx file or sheet tables.
+         - A real A4 PDF page holds roughly **350–450 words** of body text (with headings, spacing, bullets, or tables). "5 parts" of 100 words each only fills ~2 pages, NOT 5 pages!
+         - Whenever the user asks for a specific number of pages N (e.g., 5 pages):
+           1. Set \`"targetPages": N\` in the JSON.
+           2. Plan N distinct, well-paced pages. Put \`"pageBreakBefore": true\` on the first section of Page 2, Page 3, ..., Page N so the compiler starts each page cleanly on a new page.
+           3. Write **substantial, real content for EVERY page** (~350–450 words per page — e.g., multiple rich paragraphs, detailed bullet breakdowns, examples, or structured tables — roughly **N × 380 words** total so no page looks sparse or half-empty!).
+           4. For multi-page documents (N >= 2), keep your conversational markdown preview BEFORE the JSON **concise** (a short summary + page-by-page outline) so your output budget goes into making the actual downloadable PDF full-length instead of duplicating short text twice.
+         - A section may include \`paragraphs\`, \`bullets\`, and a table together; the compiler renders all present fields.`;
     
     if (type === "idea") systemInstruction += " You are an expert content strategist and creative thinker. Help users brainstorm unique and impactful ideas.";
     else if (type === "script") systemInstruction += " You are a professional scriptwriter for video, stage, and screen. Write engaging and well-structured scripts.";
@@ -3657,8 +3700,8 @@ To make it look like an edit or variation of the input image:
       systemInstruction += `\n\nCRITICAL DIRECTIVE: The user is explicitly asking for a CV, resume, document, spreadsheet, or physical file (such as a PDF, Word .docx, or Excel .xlsx). 
 Because you are integrated with our custom client-side file compiler, YOU ABSOLUTELY CAN AND MUST GENERATE AND EMIT THIS FILE!
 - NEVER refuse, say you cannot write/create/compile files, or suggest standard tools like Word/Google Docs.
-- Say "Sure, I have generated the file" and display a beautiful preview formatting for it in markdown.
-- At the absolute end of your response, write exactly one code block with label \`\`\`json-file-data ... \`\`\` containing the full correct JSON configuration (with fileType, fileName, title, sections, etc.) as detailed in rule #7 above. Our compiler will automatically detect this and render actual [Download PDF], [Download Word], and [Download Excel] buttons so the user can download the real physical file!`;
+- Say "Sure, I have generated the file" and provide a clean ${requestedPages && requestedPages >= 2 ? 'concise page-by-page outline preview' : 'preview'} in markdown.
+- At the absolute end of your response, write exactly one code block with label \`\`\`json-file-data ... \`\`\` containing the full correct JSON configuration (with fileType, fileName, title${requestedPages ? ', targetPages, pageBreakBefore' : ''}, sections, etc.) as detailed in rule #7 above. Our compiler will automatically detect this and render the Download button so the user can download the real physical file!`;
     }
 
     // --- Persistent Memory Context Retrieval ---
@@ -3694,14 +3737,17 @@ Because you are integrated with our custom client-side file compiler, YOU ABSOLU
 
     // Deep analysis of general document intent to overcome any pre-trained LLM refusal tendencies
     if (isDocRequest) {
-      console.log(`[Generate] Activating maximum document compiler reinforcement for: "${lastMessageContent.substring(0, 40)}..."`);
+      console.log(`[Generate] Activating document compiler reinforcement for: "${lastMessageContent.substring(0, 40)}..." (Requested pages: ${requestedPages ?? 'auto'}, max_tokens: ${responseMaxTokens})`);
+      const pageCountRule = requestedPages && requestedPages >= 2
+        ? `\n- EXACT PAGE COUNT REQUIREMENT: The user explicitly requested a **${requestedPages}-page** document! Set \`"targetPages": ${requestedPages}\`. Divide the content across **${requestedPages} full pages**, putting \`"pageBreakBefore": true\` on the first section of each new page (Pages 2 through ${requestedPages}). Write ~350–450 real words per page (total roughly ${requestedPages * 350}–${requestedPages * 450} words) inside the JSON so every single page looks genuinely full and informative — do NOT produce 5 tiny paragraphs that collapse into 2 pages!\n- Keep the Markdown preview BEFORE the \`json-file-data\` block concise (just a short overview and page-by-page table of contents) so the full depth goes inside the downloadable PDF/DOCX JSON.`
+        : '';
       openAiMessages.push({
         role: "system",
         content: `CRITICAL ACTION REQUIRED:
 The user wants a CV, resume, document, spreadsheet, or physical file.
 Because you are integrated with our custom frontend compiler, YOU CAN and MUST create the file!
 - Do NOT apologize, claim that you cannot generate files, or tell the user to use visual processors.
-- Provide a clean, elegant preview in your markdown output.
+- Provide a clean, ${requestedPages && requestedPages >= 2 ? 'concise page-by-page outline' : 'elegant preview'} in your markdown output.${pageCountRule}
 - Print a single, valid, correctly formulated \`\`\`json-file-data ... \`\`\` code block at the absolute end of your response. This block is parsed by the custom UI compiler to compile a download button for the user automatically.
 - Do NOT wrap this block inside another block, and don't omit it.`
       });
@@ -3833,7 +3879,7 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
               web_search_options: { search_context_size: 'medium' },
               messages: openAiMessages,
               stream: true,
-              max_tokens: 4000,
+              max_tokens: responseMaxTokens,
             } as any, { signal: abortController.signal });
           } catch (searchErr: any) {
             console.warn(`[OpenAI Generator] Search fallback model ${searchFallbackModel} failed (${searchErr?.message || searchErr}); reverting to ${realModel}.`);
@@ -3850,7 +3896,7 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
               messages: openAiMessages,
               stream: true,
               temperature: 0.7,
-              max_tokens: 4000,
+              max_tokens: responseMaxTokens,
             }, { signal: abortController.signal });
           }
         } else {
@@ -3860,7 +3906,7 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
             messages: openAiMessages,
             stream: true,
             temperature: 0.7,
-            max_tokens: 4000,
+            max_tokens: responseMaxTokens,
           }, { signal: abortController.signal });
         }
 

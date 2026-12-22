@@ -69,7 +69,6 @@ import { twMerge } from 'tailwind-merge';
 import { supabase } from './lib/supabase';
 import { applyWatermark } from './utils/watermark';
 import { downloadFile, openExternalLink } from './utils/nativeCompat';
-import { navigateToVideoStudio } from './utils/videoStudio';
 import { playLiveOpenSound } from './utils/liveAudioSounds';
 
 import type { Message, ConversationType, Profile, Project } from './types';
@@ -582,7 +581,7 @@ export default function App() {
         setShowSettings('support');
         setShowLegal(null);
       } else if (cleanPath === '/video' || cleanPath === '/videostudio' || cleanPath === '/video-studio') {
-        navigateToVideoStudio();
+        setActiveView('video');
         setShowSettings(false);
         setShowLegal(null);
       } else if (cleanPath === '/billing') {
@@ -2417,7 +2416,7 @@ export default function App() {
           onOpenApps={() => setActiveView('apps')}
         onOpenImages={() => setActiveView('images')}
         onOpenTTS={() => setActiveView('tts')}
-        onOpenVideo={() => navigateToVideoStudio()}
+        onOpenVideo={() => setActiveView('video')}
         onOpenLibrary={() => setActiveView('library')}
         onOpenUpgrade={() => setShowUpgradeModal(true)}
         onShowLegal={handleShowLegal}
@@ -2609,17 +2608,19 @@ export default function App() {
                 <Video className="w-8 h-8" />
               </div>
               <div className="space-y-2 max-w-md">
-                <h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Video Studio</h2>
-                <p className="text-xs text-zinc-500 font-medium leading-relaxed">
-                  Video Studio is available as a dedicated service at <strong className="text-zinc-800 dark:text-zinc-200">videostudio.trelvixai.com</strong>.
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-600 dark:text-emerald-400">
+                  Coming Soon
+                </p>
+                <h2 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Video Studio</h2>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400 font-medium leading-relaxed">
+                  AI video generation is currently in development and will be available soon.
                 </p>
               </div>
               <button
-                onClick={() => navigateToVideoStudio()}
-                className="px-6 py-3.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-md hover:shadow-emerald-500/20 flex items-center gap-2 cursor-pointer active:scale-95"
+                onClick={() => setActiveView('chat')}
+                className="px-6 py-3 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-xl text-xs font-bold transition-all shadow-sm hover:opacity-90 cursor-pointer active:scale-95"
               >
-                <span>Launch Video Studio (videostudio.trelvixai.com)</span>
-                <ExternalLink className="w-4 h-4" />
+                Return to Chat
               </button>
             </div>
           ) : activeView === 'library' ? (

@@ -23,8 +23,7 @@ import {
   LifeBuoy,
   ShieldCheck,
   Building2,
-  Video,
-  ExternalLink
+  Video
 } from 'lucide-react';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -34,7 +33,6 @@ import type { Profile } from '../types';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useOrganization } from '../context/OrganizationContext';
 import { openExternalLink } from '../utils/nativeCompat';
-import { navigateToVideoStudio } from '../utils/videoStudio';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -241,11 +239,7 @@ export const Sidebar = ({
 
           <button 
             onClick={() => handleAction(() => {
-              if (onOpenVideo) {
-                onOpenVideo();
-              } else {
-                navigateToVideoStudio();
-              }
+              onOpenVideo?.();
             })}
             className={cn(
               "w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium rounded-xl transition-all group",
@@ -258,7 +252,7 @@ export const Sidebar = ({
               <Video className="w-4 h-4 text-emerald-500" />
               <span>Video Studio</span>
             </div>
-            <ExternalLink className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors" />
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Soon</span>
           </button>
 
           <button 
