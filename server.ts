@@ -1020,6 +1020,14 @@ async function executeTavilySearch(query: string) {
       const answer = data.answer || "Real-time data successfully retrieved.";
       const raw = `SOURCE_DATA:\n${JSON.stringify(results)}\nSUMMARY: ${answer}`;
       console.log(`[Search Engine] Tavily retrieved ${results.length} results.`);
+      if (results.length === 0 && !data.answer) {
+        return {
+          success: false,
+          answer: "No matching live search results found.",
+          results: [],
+          raw: `SEARCH_SYSTEM_STATUS: NO_RESULTS.`
+        };
+      }
       return {
         success: true,
         answer,
@@ -2984,29 +2992,45 @@ export async function handleGenerate(req: express.Request, res: express.Response
 
   const needsWebSearch = (text: string) => {
     const searchKeywords = [
-      "news", "weather", "price", "today", "latest", "current", "2024", "2025", "2026",
+      "news", "weather", "price", "today", "latest", "current", "2024", "2025", "2026", "2027", "2028",
       "politics", "who is", "what happened", "stock", "dollar", "usd", "ngn", "naira",
       "exchange rate", "score", "match", "result", "live", "now", "crypto",
-      "happening", "event", "bitcoin", "forecast", "market", "president", 
-      "how much is", "price of", "time in", "update on", "current time", "inflation",
+      "happening", "event", "bitcoin", "forecast", "market", "president",
+      "how much is", "price of", "cost of", "time in", "update on", "current time", "inflation",
       "election", "winner of", "standings in", "scheduled for", "rate in", "worth in",
       "who won", "yesterday", "tonight", "who is currently", "latest on",
       "search about", "search for", "search online", "web search", "websearch",
-      "look up", "lookup", "find online", "check online", "browse online", "google "
+      "look up", "lookup", "look for", "find online", "find out", "find me", "check online",
+      "check for", "check if", "check on", "browse online", "google ", "where can i buy",
+      "where to buy", "available on", "in stock", "link to", "official site", "official website",
+      "website for", "reviews of", "review of", "rating of", "buy on", "order from", "shop on",
+      "pull up", "fact check", "verify"
     ];
     const lower = text.toLowerCase();
 
-    // Explicit command to search online or look up an entity
-    const explicitSearchVerb = /\b(search|google|lookup|browse)\b/i.test(lower);
-    
+    // Explicit command to search, look up, find, browse, or shop online
+    const explicitSearchVerb = /\b(search|google|lookup|browse|research|verify|fact[\s-]?check)\b/i.test(lower) ||
+      /\b(look\s+(up|for)|find\s+(me|a|an|the|out|online)|check\s+(for|if|on|online|price|availability)|where\s+(can\s+i|to)\s+buy|pull\s+up|get\s+me\s+(a|an|the|link))\b/i.test(lower);
+
+    // Major marketplaces, e-commerce sites, social platforms & web domains
+    const marketplaceOrPlatform = /\b(jumia|konga|jiji|amazon|aliexpress|alibaba|temu|shein|ebay|walmart|target|best\s*buy|etsy|flipkart|shopify|slot|instagram|tiktok|youtube|linkedin|facebook|reddit|wikipedia|twitter|github|play\s*store|app\s*store)\b/i.test(lower);
+    const hasUrlOrDomain = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|ng|org|net|io|co|uk|gov|edu|ai|shop|store|app)\b)/i.test(lower);
+
     // Force search for financial symbols or currency pairs
-    const financialForce = /\b(usd|ngn|eur|gbp|btc|eth|sol)\b/i.test(lower) && 
+    const financialForce = /\b(usd|ngn|eur|gbp|btc|eth|sol)\b/i.test(lower) &&
                           (lower.includes("rate") || lower.includes("price") || lower.includes("worth") || lower.includes("value") || lower.includes("to") || lower.includes("convert"));
 
-    const dateForce = lower.includes("2024") || lower.includes("2025") || lower.includes("2026") || lower.includes("today") || lower.includes("current");
+    const dateForce = /\b(202[4-9]|today|current|latest|yesterday|tonight|this\s+(week|month|year)|right\s+now|recent|recently)\b/i.test(lower);
 
-    return explicitSearchVerb || financialForce || dateForce || searchKeywords.some(k => lower.includes(k)) || 
-           (lower.includes("?") && (lower.includes("who") || lower.includes("how much") || lower.includes("is there") || lower.includes("what happened")));
+    return explicitSearchVerb || marketplaceOrPlatform || hasUrlOrDomain || financialForce || dateForce ||
+           searchKeywords.some(k => lower.includes(k)) ||
+           (lower.includes("?") && /\b(who|how\s+much|is\s+there|what\s+happened|where\s+is|where\s+can)\b/i.test(lower));
+  };
+
+  const isTrivialGreetingOrAck = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return true;
+    return /^(hi+|hello+|hey+|yo+|sup|hiya|good\s*(morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks|thank\s*you|thx|ok|okay|cool|nice|great|awesome|bye|goodbye|see\s+ya|yes|no|yep|nope|lol|haha|wow|hm+|oh+|got\s*it|sure|alright|fine|test|testing)[\s!.?,]*$/i.test(trimmed);
   };
 
   console.log(`[Generate] Model: ${model}, Type: ${type}, Personality: ${personality}, Prompt length: ${prompt?.length || 0}`);
@@ -3144,9 +3168,42 @@ export async function handleGenerate(req: express.Request, res: express.Response
 
     capacityCommitted = false;
 
-    const searchRequired = (webSearch || activeTagBackend === "@WebSearch" || needsWebSearch(lastMessageContent)) && !isImageIntent;
+    const ruleBasedSearch = webSearch || activeTagBackend === "@WebSearch" || needsWebSearch(lastMessageContent);
+    let searchRequired = ruleBasedSearch && !isImageIntent;
 
-    console.log(`[Intelligence Controller] Resolved Model: ${activeModelObj.id} (API Name: ${realModel}, Provider: ${modelProvider}) for Plan: ${userPlan}, Intent: ${type}, Search: ${searchRequired}`);
+    // Strict fallback classifier: catch indirect search/lookup/shopping/entity requests even after casual turns like "hi"
+    if (!searchRequired && !isImageIntent && !isDocRequest && !fileHasImage && !isTrivialGreetingOrAck(lastMessageContent)) {
+      try {
+        const recentCtx = messages
+          .slice(-4, -1)
+          .map((m: any) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${typeof m.content === 'string' ? m.content.slice(0, 150) : ''}`)
+          .join('\n');
+        const clsRes = await openai.chat.completions.create({
+          model: "gpt-4o-mini",
+          temperature: 0,
+          max_tokens: 5,
+          messages: [
+            {
+              role: "system",
+              content: "Decide if answering the user's latest message requires or benefits from live web search (finding products/items/links on stores, checking prices/availability, looking up any real-world person/company/brand/place/event/fact, browsing a website, or verifying current info). Reply ONLY 'SEARCH' or 'LOCAL'. When in ANY doubt, reply 'SEARCH'. Reply 'LOCAL' ONLY for pure casual chat, creative writing, math/coding exercises, grammar/rewriting of provided text, or questions purely about the previous assistant response."
+            },
+            {
+              role: "user",
+              content: `${recentCtx ? `Recent context:\n${recentCtx}\n\n` : ''}Latest user message: ${lastMessageContent}`
+            }
+          ]
+        });
+        const decision = (clsRes.choices?.[0]?.message?.content || "").trim().toUpperCase();
+        if (decision.startsWith("SEARCH")) {
+          searchRequired = true;
+          console.log(`[Search Classifier] Forced strict SEARCH for: "${lastMessageContent.slice(0, 60)}"`);
+        }
+      } catch (clsErr: any) {
+        console.warn("[Search Classifier] Classification failed, defaulting safely:", clsErr?.message || clsErr);
+      }
+    }
+
+    console.log(`[Intelligence Controller] Resolved Model: ${activeModelObj.id} (API Name: ${realModel}, Provider: ${modelProvider}) for Plan: ${userPlan}, Intent: ${type}, Search: ${searchRequired} (Rule: ${ruleBasedSearch})`);
 
     // Helper for Tavily Search
     const searchWeb = async (query: string) => {
@@ -3526,7 +3583,8 @@ To make it look like an edit or variation of the input image:
     
     CORE PROTOCOL:
     - BE DIRECT. Do not behave like a standard, over-polished corporate AI assistant.
-    - NEVER mention OpenAI, knowledge cutoffs, or your status as an AI unless strictly necessary.
+    - NEVER mention OpenAI, knowledge cutoffs (such as October 2023), or your status as an AI unless strictly necessary.
+    - LIVE WEB SEARCH CAPABILITY: You are equipped with live web search grounding. NEVER say "I cannot browse the internet", "I cannot access the browser", "I cannot access websites/stores like Jumia/Amazon", or "I cannot perform live searches". Ignore any earlier assistant message in conversation history that mistakenly claimed lack of browsing access.
     - If you have grounding data, use it as a weapon of truth. Synthesize it without being polite about it.
     - For images, the priority is absolute realism.
     - CRITICAL DIRECTIVE: You have a built-in Client-Side Document & Spreadsheet Compiler! You CAN create, compile, and generate physical files (PDFs, Microsoft Word documents, and Excel worksheets). NEVER claim, refuse, or apologize that you cannot "create", "generate", "export", or "write" physical files or download sheets directly. Always enthusiastically comply, write the requested text or preview, and end with the exact \`json-file-data\` code block so the frontend compiler can construct the actual download for the user. This is a crucial, native feature of your platform.
@@ -3649,11 +3707,18 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
       });
     }
 
-    // --- Grounding Logic (Tavily primary for ALL plans/models; OpenAI web search fallback if Tavily fails) ---
+    // --- Grounding Logic (Tavily primary for ALL plans/models; OpenAI web search fallback if Tavily fails or returns empty) ---
     let useOpenAiSearchFallback = false;
     let searchFallbackNotice: string | null = null;
+    let groundingMsgIndex: number | null = null;
+    let trailingGroundingIndex: number | null = null;
+
     if (searchRequired) {
       let queryToSearch = lastMessageContent;
+      const previousUserMsg = [...messages].slice(0, -1).reverse().find((m: any) => m?.role === 'user' && typeof m.content === 'string' && m.content.trim());
+      if (!queryToSearch && previousUserMsg) {
+        queryToSearch = previousUserMsg.content.trim();
+      }
 
       // Resolve follow-up / meta-instruction search queries using recent chat context
       // (e.g., "@websearch, search online instead of guessing" -> "Emmanation Designs")
@@ -3670,7 +3735,7 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
             messages: [
               {
                 role: "system",
-                content: "Convert the user's latest message into a concise, exact web search query using the conversation history if the latest message refers back to an earlier person, brand, or topic. Preserve exact spelling of proper names (wrap exact names/brands in double quotes when helpful). Output ONLY the raw search query string with no explanation or commentary."
+                content: "Convert the user's latest message into a clean, concise web search query. Use conversation history ONLY when the latest message refers back to an earlier person, brand, product, or instruction (e.g. 'search online instead of guessing', 'check its price', 'try again'). If the latest message is already self-contained (e.g. 'look for a gum glove on jumia'), output a clean keyword search query (e.g. 'gum glove jumia') WITHOUT wrapping generic product words in double quotes. Preserve exact spelling of proper names/brands. Output ONLY the raw search query string with no explanation or commentary."
               },
               {
                 role: "user",
@@ -3678,7 +3743,7 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
               }
             ]
           });
-          const rewritten = rewriteRes.choices?.[0]?.message?.content?.trim();
+          const rewritten = rewriteRes.choices?.[0]?.message?.content?.trim().replace(/^["'`]+|["'`]+$/g, '');
           if (rewritten && rewritten.length >= 2 && rewritten.length <= 200) {
             console.log(`[Search Engine] Rewrote follow-up query "${lastMessageContent.slice(0, 50)}" -> "${rewritten}"`);
             queryToSearch = rewritten;
@@ -3689,31 +3754,56 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
       }
 
       console.log(`[Generate] Action: Running live web search grounding for: ${queryToSearch.substring(0, 100)}...`);
-      const searchResult = await executeTavilySearch(queryToSearch);
+      let searchResult = await executeTavilySearch(queryToSearch);
+
+      // If rewritten query failed or returned zero results, retry once with cleaned raw prompt (no quotes)
+      const cleanedRawQuery = (lastMessageContent || queryToSearch).replace(/["'`]/g, '').trim();
+      if (!searchResult.success && cleanedRawQuery && cleanedRawQuery.toLowerCase() !== queryToSearch.toLowerCase()) {
+        console.log(`[Search Engine] Primary query returned no results; retrying Tavily with raw query: "${cleanedRawQuery.slice(0, 80)}"`);
+        const retryResult = await executeTavilySearch(cleanedRawQuery);
+        if (retryResult.success) {
+          searchResult = retryResult;
+          queryToSearch = cleanedRawQuery;
+        }
+      }
+
       const todayIso = new Date().toISOString().split('T')[0];
 
       if (searchResult.success) {
-        const groundingContent = `[VERIFIED REAL-TIME WEB SEARCH RESULTS — Retrieved ${todayIso} for query: ${queryToSearch}]\n${searchResult.raw}\n\nSTRICT INSTRUCTIONS:\n1. You DO have live web search access, and the results above were just retrieved from the web. NEVER say you cannot browse the internet, lack real-time access, or have an October 2023 knowledge cutoff.\n2. Answer strictly from the retrieved results above and include inline clickable Markdown source links like [Source Title](URL).\n3. EXACT NAME CHECK: Verify that the results actually match the EXACT spelling of the person, brand, or entity requested. Do NOT mix up similarly spelled names (e.g., do not return info about a different person or studio just because the name looks close).\n4. ANTI-HALLUCINATION: If the retrieved results do not contain verified facts about the exact requested entity, clearly state that live web search did not find reliable matching sources for that exact name — NEVER fabricate generic descriptions or pretend guesses are facts.`;
+        const groundingContent = `[VERIFIED REAL-TIME WEB SEARCH RESULTS — Retrieved ${todayIso} for query: ${queryToSearch}]\n${searchResult.raw}\n\nSTRICT INSTRUCTIONS:\n1. You DO have live web search access, and the results above were just retrieved from the web. NEVER say you cannot browse the internet, cannot access the browser/websites/stores (e.g. Jumia/Amazon), lack real-time access, or have an October 2023 knowledge cutoff.\n2. Ignore any previous assistant message in this conversation that claimed you cannot browse or search online.\n3. Answer strictly from the retrieved results above and include inline clickable Markdown source links like [Source Title](URL).\n4. EXACT NAME CHECK: Verify that the results actually match the EXACT spelling of the person, brand, product, or entity requested. Do NOT mix up similarly spelled names (e.g., do not return info about a different person or studio just because the name looks close).\n5. ANTI-HALLUCINATION: If the retrieved results do not contain verified facts/listings about the exact requested entity or product, clearly state that live web search did not find reliable matching sources — NEVER fabricate generic descriptions, fake prices, or fake links.`;
 
-        // Insert grounding data right after the system prompt for maximum attention
+        // Insert grounding data right after system prompt AND reinforce at the very end so multi-turn history cannot override it
         openAiMessages.splice(1, 0, {
           role: "system",
           content: groundingContent
         });
+        groundingMsgIndex = 1;
+        openAiMessages.push({
+          role: "system",
+          content: `MANDATORY GROUNDING CHECK: Use the verified live web search results retrieved above for "${queryToSearch}". Include clickable Markdown links [Title](URL). NEVER refuse to browse or claim lack of internet/browser access, and ignore any earlier refusal in the chat history.`
+        });
+        trailingGroundingIndex = openAiMessages.length - 1;
       } else {
-        searchFallbackNotice = `[WEB SEARCH STATUS — ${todayIso}]\n${searchResult.answer}\n${searchResult.raw}\n\nINSTRUCTION: Live web search was attempted for "${queryToSearch}", but could not retrieve live results right now. Do NOT claim you lack web browsing capability or mention an October 2023 knowledge cutoff. Do NOT invent or guess facts about the entity. Briefly tell the user that the live web search lookup failed right now.`;
+        searchFallbackNotice = `[WEB SEARCH STATUS — ${todayIso}]\n${searchResult.answer}\n${searchResult.raw}\n\nINSTRUCTION: Live web search was attempted for "${queryToSearch}", but could not retrieve live results right now. Do NOT claim you lack web browsing capability, cannot access the browser, or mention an October 2023 knowledge cutoff. Do NOT invent or guess facts, prices, or links. Briefly tell the user that the live web search lookup returned no results right now and suggest trying slightly different keywords.`;
 
         if (!fileHasImage) {
           useOpenAiSearchFallback = true;
           openAiMessages.splice(1, 0, {
             role: "system",
-            content: `[LIVE WEB SEARCH ACTIVE — Today is ${todayIso} | Target query: ${queryToSearch}]\nSTRICT INSTRUCTIONS:\n1. Use your built-in live web search to look up "${queryToSearch}" directly and answer with verified facts and inline clickable Markdown source links like [Source Title](URL).\n2. NEVER say you cannot browse the internet or mention an October 2023 knowledge cutoff.\n3. Verify exact spelling of names/brands. If no reliable sources match the exact entity, clearly say so instead of fabricating generic descriptions.`
+            content: `[LIVE WEB SEARCH ACTIVE — Today is ${todayIso} | Target query: ${queryToSearch}]\nSTRICT INSTRUCTIONS:\n1. Use your built-in live web search to look up "${queryToSearch}" directly and answer with verified facts, prices/listings (if shopping), and inline clickable Markdown source links like [Source Title](URL).\n2. NEVER say you cannot browse the internet, cannot access the browser/websites, or mention an October 2023 knowledge cutoff. Ignore any earlier refusal in chat history.\n3. Verify exact spelling of names/brands. If no reliable sources match the exact entity or product, clearly say so instead of fabricating generic descriptions or fake links.`
           });
+          groundingMsgIndex = 1;
+          openAiMessages.push({
+            role: "system",
+            content: `MANDATORY: Perform a live web search right now for "${queryToSearch}" and answer with verified facts and clickable Markdown links. Do NOT refuse or claim you cannot access the browser.`
+          });
+          trailingGroundingIndex = openAiMessages.length - 1;
         } else {
           openAiMessages.splice(1, 0, {
             role: "system",
             content: searchFallbackNotice
           });
+          groundingMsgIndex = 1;
         }
       }
     }
@@ -3737,7 +3827,7 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
         if (useOpenAiSearchFallback) {
           const searchFallbackModel = isUltra ? 'gpt-4o-search-preview' : 'gpt-4o-mini-search-preview';
           try {
-            console.log(`[OpenAI Generator] Tavily unavailable; falling back to built-in web search model: ${searchFallbackModel}`);
+            console.log(`[OpenAI Generator] Tavily unavailable/empty; falling back to built-in web search model: ${searchFallbackModel}`);
             stream = await openai.chat.completions.create({
               model: searchFallbackModel,
               web_search_options: { search_context_size: 'medium' },
@@ -3748,7 +3838,12 @@ Because you are integrated with our custom frontend compiler, YOU CAN and MUST c
           } catch (searchErr: any) {
             console.warn(`[OpenAI Generator] Search fallback model ${searchFallbackModel} failed (${searchErr?.message || searchErr}); reverting to ${realModel}.`);
             if (searchFallbackNotice) {
-              openAiMessages[1] = { role: "system", content: searchFallbackNotice };
+              if (groundingMsgIndex !== null) {
+                openAiMessages[groundingMsgIndex] = { role: "system", content: searchFallbackNotice };
+              }
+              if (trailingGroundingIndex !== null) {
+                openAiMessages[trailingGroundingIndex] = { role: "system", content: searchFallbackNotice };
+              }
             }
             stream = await openai.chat.completions.create({
               model: realModel,

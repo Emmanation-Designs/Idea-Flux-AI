@@ -1807,17 +1807,20 @@ export default function App() {
 
       const lowerInput = cleanedContent.toLowerCase();
       const searchKeywords = [
-        "news", "weather", "price", "today", "latest", "current", "2024", "2025", "2026",
+        "news", "weather", "price", "today", "latest", "current", "2024", "2025", "2026", "2027", "2028",
         "politics", "who is", "what happened", "stock", "dollar", "usd", "ngn", "naira",
         "exchange rate", "score", "match", "result", "live", "now", "crypto",
         "happening", "event", "bitcoin", "forecast", "market", "president", 
-        "how much is", "price of", "time in", "update on", "current time", "inflation",
+        "how much is", "price of", "cost of", "time in", "update on", "current time", "inflation",
         "election", "winner of", "standings in", "scheduled for", "rate in", "worth in",
-        "who won", "yesterday", "tonight", "who is currently", "latest on"
+        "who won", "yesterday", "tonight", "who is currently", "latest on",
+        "look for", "look up", "search", "find online", "where can i buy", "where to buy"
       ];
-      const isSearchIntent = promptTag === '@WebSearch' || searchKeywords.some(k => lowerInput.includes(k)) || 
-                           (lowerInput.includes("?") && (lowerInput.includes("who") || lowerInput.includes("how much") || lowerInput.includes("is there") || lowerInput.includes("what happened"))) ||
-                           (lowerInput.includes("2024") || lowerInput.includes("2025") || lowerInput.includes("2026"));
+      const isSearchIntent = promptTag === '@WebSearch' ||
+        searchKeywords.some(k => lowerInput.includes(k)) ||
+        /\b(search|google|lookup|browse|jumia|konga|jiji|amazon|aliexpress|temu|shein|ebay)\b/i.test(lowerInput) ||
+        /\b(look\s+(up|for)|find\s+(me|a|an|the|out|online)|check\s+(for|if|on|online|price))\b/i.test(lowerInput) ||
+        (lowerInput.includes("?") && (lowerInput.includes("who") || lowerInput.includes("how much") || lowerInput.includes("is there") || lowerInput.includes("what happened")));
       
       const activeModel = selectedModelId;
       const assistantMessages = updatedMessages.filter(m => m.role === 'assistant');

@@ -122,18 +122,21 @@ export function detectIntent(prompt: string, messages: any[] = []): { taskType: 
 
   // 6. SEARCH
   const isSearchKeywords =
-    combinedText.includes('current weather') ||
-    combinedText.includes('latest news') ||
-    combinedText.includes('search the web') ||
-    combinedText.includes('browse for') ||
-    combinedText.includes('stock price of') ||
-    combinedText.includes('what is the price of') ||
-    combinedText.includes('today\'s news') ||
-    combinedText.includes('recently in 2026') ||
-    combinedText.includes('what happened in 2025') ||
-    combinedText.includes('news about');
+    /\b(search|google|lookup|browse|research|verify|fact[\s-]?check)\b/i.test(text) ||
+    /\b(look\s+(up|for)|find\s+(me|a|an|the|out|online)|check\s+(for|if|on|online|price|availability)|where\s+(can\s+i|to)\s+buy|pull\s+up)\b/i.test(text) ||
+    /\b(jumia|konga|jiji|amazon|aliexpress|alibaba|temu|shein|ebay|walmart|target|best\s*buy|etsy|flipkart|shopify|slot)\b/i.test(text) ||
+    text.includes('current weather') ||
+    text.includes('latest news') ||
+    text.includes('search the web') ||
+    text.includes('browse for') ||
+    text.includes('stock price of') ||
+    text.includes('what is the price of') ||
+    text.includes('today\'s news') ||
+    text.includes('recently in 2026') ||
+    text.includes('what happened in 2025') ||
+    text.includes('news about');
   if (isSearchKeywords) {
-    return { taskType: 'SEARCH', confidence: 0.90 };
+    return { taskType: 'SEARCH', confidence: 0.92 };
   }
 
   // 7. CODING
